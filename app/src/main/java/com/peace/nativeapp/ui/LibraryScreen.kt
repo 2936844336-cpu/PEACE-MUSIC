@@ -81,10 +81,30 @@ fun LibraryScreen(
 ) {
     val scroll = rememberScrollState()
     val groups = groupAlbums(favorites)
-    // 置顶歌单排前，再按排序方向：最新收藏在前 / 最早收藏在前（服务器列表默认最新在前）
+    // 置顶歌单排前，再按排序方向：最新收藏在前 / 最早收藏在前（服务器列表默认最新在前）。
+    // 关键：资料库顶部只显示前 2 张卡片，若置顶歌单全是网易云的，QQ 置顶就会被挤掉看不到。
+    // 因此置顶区按平台分组、每个平台各取一个（网易云/QQ 都能露出），再补齐到前列。
     val sortedPlaylists = remember(playlists, sortNewestFirst) {
-        val pinnedFirst = playlists.sortedByDescending { it.pinned }
-        if (sortNewestFirst) pinnedFirst else pinnedFirst.reversed()
+        val pinned = playlists.filter { it.pinned }
+        val normal = playlists.filter { !it.pinned }
+        // 置顶：按平台分组，轮流取（ncm / qq / 其他），保证跨平台置顶都能显示
+        val byPlatform = pinned.groupBy { it.platform }
+        val order = listOf("qq", "ncm") + byPlatform.keys.filter { it != "qq" && it != "ncm" }.sorted()
+        val interleaved = mutableListOf<com.peace.nativeapp.data.Playlist>()
+        var idx = 0
+        while (interleaved.size < pinned.size) {
+            var added = false
+            for (p in order) {
+                val list = byPlatform[p] ?: continue
+                if (idx < list.size) { interleaved.add(list[idx]); added = true }
+            }
+            if (!added) break
+            idx++
+        }
+        val pinnedOrdered = interleaved
+        // 置顶始终排在最前；排序方向只作用于非置顶部分
+        val normalOrdered = if (sortNewestFirst) normal else normal.reversed()
+        pinnedOrdered + normalOrdered
     }
 
     Column(
