@@ -539,6 +539,10 @@ private fun LyricsView(
         // 库的 showPhonetic 通道不生效，不使用。
         showTranslation = true,
         showPhonetic = false,
+        // 关键（对齐 Sonify）：库用 sceneCacheKey 缓存歌词预处理结果。若 key 不变，
+        // 切换翻译/发音开关后库仍用旧缓存，副行不刷新（罗马音一直不显示）。
+        // 把开关/字号/歌词纳入 key，强制切换时重建 scene。
+        sceneCacheKey = "tr${showTranslation}_ph${showPhonetic}_sz${lyricSize}_${lyrics.hashCode()}",
         itemSpacing = 22.dp,
         scrollAnimationSpec = tween(650, easing = FastOutSlowInEasing),
         blendMode = androidx.compose.ui.graphics.BlendMode.SrcOver,
