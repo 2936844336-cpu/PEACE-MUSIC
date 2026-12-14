@@ -343,17 +343,19 @@ fun WebPlayerContent(
                 showPhonetic = showPhonetic,
                 showTranslation = showTranslation,
                 lyricSize = lyricSize,
-                // 发音与译文二选一：点发音→开发音、关翻译（显示罗马音）；点翻译→反之。
+                // 发音与译文二选一，且副行由翻译开关决定：翻译关=罗马音、翻译开=译文。
+                // 菜单里「发音开」与「翻译开」互斥：点显示发音→关翻译（罗马音出现）；
+                // 点隐藏翻译→同步置发音开（菜单显示"隐藏发音"✓，与罗马音显示状态一致）。
                 onTogglePhonetic = {
                     val next = !showPhonetic
                     com.peace.nativeapp.data.AppSettings.showPhonetic = next
-                    if (next) com.peace.nativeapp.data.AppSettings.showTranslation = false
+                    com.peace.nativeapp.data.AppSettings.showTranslation = !next
                     revealControls()
                 },
                 onToggleTranslation = {
                     val next = !showTranslation
                     com.peace.nativeapp.data.AppSettings.showTranslation = next
-                    if (next) com.peace.nativeapp.data.AppSettings.showPhonetic = false
+                    com.peace.nativeapp.data.AppSettings.showPhonetic = !next
                     revealControls()
                 },
                 onLyricSize = { onLyricSizeChange(it) },

@@ -54,14 +54,15 @@ fun List<LyricLine>.toSyncedLyrics(
                 )
             }
 
-            // 副行（translation 通道，单行）二选一（对齐 AuraPlayer 的 below() 逻辑）：
-            //   - 发音开 → 在原译文位置显示罗马音/粤拼/韩语罗马音（不论翻译开关）；
-            //   - 发音关 + 翻译开 → 显示译文。
-            // 菜单里发音/翻译开关互斥联动，点「显示发音」即切到罗马音。
+            // 副行（translation 通道，单行）完全由「翻译开关」二选一（对齐 AuraPlayer 的 below()）：
+            //   - 翻译开 → 显示译文；
+            //   - 翻译关 → 在原译文位置显示罗马音/粤拼/韩语罗马音（不依赖 showPhonetic，
+            //     因为用户只要关掉翻译就该看到罗马音，副行绝不能整个消失）。
             // 单行渲染，走库确定能显示的 translation 通道；remember key 含两个开关，切换实时生效。
             val subText = when {
-                showPhonetic && line.phonetic.isNotBlank() -> line.phonetic
                 showTranslation && line.translation.isNotBlank() -> line.translation
+                !showTranslation && line.phonetic.isNotBlank() -> line.phonetic
+                !showTranslation && line.translation.isNotBlank() -> null // 关翻译且无音译→不显示
                 else -> null
             }
             KaraokeLine.MainKaraokeLine(
