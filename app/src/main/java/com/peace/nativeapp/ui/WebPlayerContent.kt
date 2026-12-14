@@ -428,8 +428,10 @@ private fun LyricsView(
         return
     }
 
-    // Sonify 同款：歌词数据 → SyncedLyrics，交给 patched28 渲染库
-    val synced = remember(lyrics) { lyrics.toSyncedLyrics() }
+    // 歌词数据 → SyncedLyrics。发音/译文开关变化时重建副行内容（走 translation 通道渲染）。
+    val synced = remember(lyrics, showTranslation, showPhonetic) {
+        lyrics.toSyncedLyrics(showTranslation = showTranslation, showPhonetic = showPhonetic)
+    }
     val listState = rememberLyricsLazyListState()
     val bigM = com.peace.nativeapp.ui.LargeScreen.metrics()
 
@@ -534,8 +536,10 @@ private fun LyricsView(
         useBlurEffect = true,
         blurDelta = 2.5f,
         maxBlurRadius = 9f,
-        showTranslation = showTranslation,
-        showPhonetic = showPhonetic,
+        // 副行内容已按 showTranslation/showPhonetic 开关在 toSyncedLyrics 里拼好，
+        // 这里固定 true 让拼好的副行（发音+译文）显示；库的 showPhonetic 通道不使用。
+        showTranslation = true,
+        showPhonetic = false,
         itemSpacing = 22.dp,
         scrollAnimationSpec = tween(650, easing = FastOutSlowInEasing),
         blendMode = androidx.compose.ui.graphics.BlendMode.SrcOver,

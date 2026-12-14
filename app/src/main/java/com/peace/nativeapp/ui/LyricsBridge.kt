@@ -13,7 +13,10 @@ import com.peace.nativeapp.data.LyricLine
  * - 翻译挂到对应行 translation
  * 库的排版器会按字号正确计算行高，放大歌词也不会叠加/裁切（修复自绘 Canvas 的老问题）。
  */
-fun List<LyricLine>.toSyncedLyrics(): SyncedLyrics {
+fun List<LyricLine>.toSyncedLyrics(
+    showTranslation: Boolean = true,
+    showPhonetic: Boolean = false,
+): SyncedLyrics {
     val lines = this
     return SyncedLyrics(
         lines.mapIndexed { index, line ->
@@ -51,13 +54,21 @@ fun List<LyricLine>.toSyncedLyrics(): SyncedLyrics {
                 )
             }
 
+            // 副行（译文位）内容：按开关把「发音」和「中文翻译」拼成多行。
+            // 不依赖库的 showPhonetic（该渲染通道在本项目验证不显示），
+            // 而是走已验证可显示的 translation 通道，日语罗马音/粤拼/韩语罗马音都能正常呈现。
+            val subLines = mutableListOf<String>()
+            if (showPhonetic && line.phonetic.isNotBlank()) subLines.add(line.phonetic)
+            if (showTranslation && line.translation.isNotBlank()) subLines.add(line.translation)
+            val subText = subLines.joinToString("\n").ifEmpty { null }
+
             KaraokeLine.MainKaraokeLine(
                 syllables = syllables,
-                translation = line.translation.ifEmpty { null },
+                translation = subText,
                 alignment = KaraokeAlignment.Start,
                 start = lineStart.toInt(),
                 end = lineEnd.toInt(),
-                phonetic = line.phonetic.ifEmpty { null },
+                phonetic = null,
             )
         }
     )
