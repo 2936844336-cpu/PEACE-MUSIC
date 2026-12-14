@@ -1,0 +1,29 @@
+# Gradle / build
+.gradle/
+build/
+*/build/
+local.properties
+.cxx/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Keystore & secrets (never commit)
+*.jks
+*.keystore
+*.pepk
+*.idsig
+keystore.properties
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temp
+*.tmp
+*.log
+new_*.txt

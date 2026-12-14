@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网站 trans-bubble.svg 移植：A文双气泡翻译图标 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="32dp"
+    android:viewportWidth="36"
+    android:viewportHeight="32">
+    <!-- 后气泡 A -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.85"
+        android:pathData="M6,1 L19,1 A5,5 0 0,1 24,6 L24,14 A5,5 0 0,1 19,19 L8,19 L3,23 L3,19 A5,5 0 0,1 1,14 L1,6 A5,5 0 0,1 6,1 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#5A5A61"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8.2,15.2 L11.5,6.6 L14.9,15.2 M9.5,12.1 L13.5,12.1" />
+    <!-- 前气泡 文 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.97"
+        android:pathData="M18,9 L30,9 A5,5 0 0,1 35,14 L35,22 A5,5 0 0,1 30,27 L20,27 L15,31 L15,27 A5,5 0 0,1 13,22 L13,14 A5,5 0 0,1 18,9 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#5A5A61"
+        android:strokeWidth="1.15"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,12.6 L24,14 M20.2,16.2 L27.8,16.2 M24.3,16.5 C23.7,18.8 22.2,20.6 20.4,22 M23.8,16.5 C24.4,18.8 25.9,20.7 27.6,22" />
+</vector>

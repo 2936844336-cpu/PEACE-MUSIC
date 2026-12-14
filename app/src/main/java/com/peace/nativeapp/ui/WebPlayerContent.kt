@@ -1,0 +1,774 @@
+package com.peace.nativeapp.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsAnchor
+import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsFade
+import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
+import com.mocharealm.accompanist.lyrics.ui.composable.list.rememberLyricsLazyListState
+import com.mocharealm.accompanist.lyrics.ui.motion.LyricsMotionProfile
+import com.peace.nativeapp.R
+import com.peace.nativeapp.data.ApiClient
+import com.peace.nativeapp.data.Song
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * 网页端 1:1 播放页内容。
+ * 背景：封面取色纯色渐变（c1 0%→c1 52%→c2 100%），不再是封面大图模糊。
+ * 封面模式 / 歌词模式（点封面切换），歌词可滑动 + 随播放自动滚动 + 沉浸式。
+ * 底部三个面板：三点菜单 / 历史记录(全屏) / 评论。
+ */
+@Composable
+fun WebPlayerContent(
+    song: Song,
+    playing: Boolean,
+    c1: Color,
+    c2: Color,
+    backdrop: com.kyant.backdrop.Backdrop,
+    progress: Float,
+    durationMs: Long,
+    onDismiss: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onSeek: (Float) -> Unit,
+    queue: List<Song> = emptyList(),
+    lyrics: List<com.peace.nativeapp.data.LyricLine> = emptyList(),
+    onReorder: (Int, Int) -> Unit = { _, _ -> },
+    qualityLevel: String = "lossless",
+    lyricSize: Int = 25,
+    onQualityChange: (String) -> Unit = {},
+    onLyricSizeChange: (Int) -> Unit = {},
+    onSpeedChange: (Float) -> Unit = {},
+    onSleep: (Int) -> Unit = {},
+    onEqChange: (String) -> Unit = {},
+    audioBadge: String = "",
+) {
+    var lyricMode by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    var showQuality by remember { mutableStateOf(false) }
+    var showDownload by remember { mutableStateOf(false) }
+    var showArtistEntry by remember { mutableStateOf(false) }
+    var currentSleepMinutes by remember { mutableIntStateOf(0) }
+    var showQueue by remember { mutableStateOf(false) }
+    var showComments by remember { mutableStateOf(false) }
+    // 收藏状态：从服务器收藏集合实时派生（与网页端/资料库同步）
+    val favKeys by com.peace.nativeapp.data.FavBridge.keys.collectAsState()
+    val isFav = favKeys.contains(song.key)
+    // 发音/翻译开关：持久化到 AppSettings，跨歌曲/重启保持；可观察状态供菜单与歌词实时联动
+    val showTranslation by com.peace.nativeapp.data.AppSettings.showTranslationState
+    val showPhonetic by com.peace.nativeapp.data.AppSettings.showPhoneticState
+    var showLyricMenu by remember { mutableStateOf(false) } // 翻译按钮的二级菜单（发音/翻译/字号）
+    val coverModel = if (song.cover.isNotEmpty()) ApiClient.imageUrl(song.cover) else null
+
+    // 复刻 Sonify：歌词页播放中约 2 秒后隐藏控制 UI，进入全屏沉浸歌词；任意交互恢复并重新计时
+    var controlsVisible by remember { mutableStateOf(true) }
+    var lastInteraction by remember { mutableLongStateOf(0L) }
+    fun revealControls() { controlsVisible = true; lastInteraction = System.currentTimeMillis() }
+    LaunchedEffect(lyricMode, playing, controlsVisible, lastInteraction) {
+        if (lyricMode && playing && controlsVisible) {
+            kotlinx.coroutines.delay(2000)
+            controlsVisible = false
+        }
+    }
+    LaunchedEffect(lyricMode, playing) {
+        if (!lyricMode || !playing) controlsVisible = true
+    }
+    // 切歌/进入时重置
+    LaunchedEffect(song.id) { controlsVisible = true; lyricMode = false }
+
+    // 三点菜单打开时振动（覆盖所有 showMenu=true 的入口：歌名行/歌词页/播放列表页）
+    val menuCtx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(showMenu) {
+        if (showMenu) Haptics.click(menuCtx)
+    }
+
+    // 网页端 np-bg2: linear-gradient(180deg, c1 0%, c1 52%, c2 100%) + ::after 暗化遮罩
+    Box(Modifier.fillMaxSize().background(
+        Brush.verticalGradient(listOf(c1, c1, c2), startY = 0f, endY = 2400f)
+    )) {
+        // .np-bg2::after — 全屏加暗，保证白字在任意取色下清晰
+        Box(Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(
+                Color.Black.copy(0.20f), Color.Black.copy(0.12f), Color.Black.copy(0.46f)))))
+        // #nowplaying 容器：与播放列表面板同一水平线（去掉多余的顶部占位）
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 22.dp)
+            .padding(top = 14.dp, bottom = 8.dp)) {
+            // ===== SP 同款共享元素方案：封面大图 ↔ 顶栏小图 是同一张图 morph，歌名行也是共享元素 =====
+            // 用 AnimatedContent + sharedElement，避免"两套图/两套歌名行"在过渡中间态串位。
+            Box(Modifier.weight(1f, fill = true).fillMaxWidth()) {
+                androidx.compose.animation.SharedTransitionLayout(Modifier.fillMaxSize()) {
+                val coverTransform = BoundsTransform { initial, target ->
+                    if (target.width > initial.width) {
+                        androidx.compose.animation.core.snap()  // 小→大：瞬间（返回播放页不飞）
+                    } else {
+                        spring<androidx.compose.ui.geometry.Rect>(0.96f, 400f)  // 大→小：spring morph
+                    }
+                }
+                androidx.compose.animation.AnimatedContent(
+                    targetState = lyricMode,
+                    transitionSpec = {
+                        if (targetState) {
+                            androidx.compose.animation.EnterTransition.None togetherWith
+                                fadeOut(animationSpec = MotionSpecs.MorphFloat)
+                        } else {
+                            fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
+                        }
+                    },
+                    label = "coverMorph"
+                ) { isLyric ->
+                    with(this@SharedTransitionLayout) {
+                        with(this@AnimatedContent) {
+                            if (!isLyric) {
+                                // 封面模式：大图 + 歌名行（共享元素起点）
+                                Column(Modifier.fillMaxSize()) {
+                                    val bigMetrics = com.peace.nativeapp.ui.LargeScreen.metrics()
+                                    // 封面大小【跟随播放状态】（扒 SP 录屏）：播放中放大到 1.18，暂停恢复 1.0。
+                                    val coverScale by animateFloatAsState(
+                                        targetValue = if (playing) 1.18f else 1f,
+                                        animationSpec = spring(0.8f, 500f),
+                                        label = "coverScale")
+                                    Box(Modifier.weight(1f, fill = true).fillMaxWidth().padding(top = 18.dp, bottom = 20.dp),
+                                        contentAlignment = Alignment.Center) {
+                                        AsyncImage(
+                                            model = coverModel, contentDescription = "封面",
+                                            modifier = Modifier
+                                                .sharedElement(
+                                                    rememberSharedContentState("playerCover"),
+                                                    this@AnimatedContent, boundsTransform = coverTransform)
+                                                .graphicsLayer {
+                                                    scaleX = coverScale; scaleY = coverScale
+                                                }
+                                                .size(bigMetrics.coverSize)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(Color.White.copy(0.08f))
+                                                .clickable { lyricMode = true },
+                                            contentScale = ContentScale.Crop,
+                                            placeholder = painterResource(R.mipmap.ic_launcher), error = painterResource(R.mipmap.ic_launcher))
+                                    }
+                                    MetaRowShared(song, isFav, { com.peace.nativeapp.data.FavBridge.toggle(song) },
+                                        { showMenu = true }, this@AnimatedContent,
+                                        onArtist = { showArtistEntry = true })
+                                }
+                            } else {
+                                // 歌词模式：顶部小图（共享元素终点，同一张图 morph）+ 歌名行 + 歌词
+                                Column(Modifier.fillMaxSize()) {
+                                    Row(
+                                        Modifier.fillMaxWidth().height(52.dp)
+                                            .clickable { revealControls() },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AsyncImage(model = coverModel, contentDescription = "返回播放页",
+                                            modifier = Modifier
+                                                .sharedElement(
+                                                    rememberSharedContentState("playerCover"),
+                                                    this@AnimatedContent, boundsTransform = coverTransform)
+                                                .size(52.dp).clip(RoundedCornerShape(8.dp))
+                                                .clickable { lyricMode = false },
+                                            contentScale = ContentScale.Crop,
+                                            placeholder = painterResource(R.mipmap.ic_launcher), error = painterResource(R.mipmap.ic_launcher))
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(song.name, color = Color.White, fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold, maxLines = 1,
+                                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+                                            Text(song.artistText, color = Color.White.copy(0.6f), fontSize = 12.5.sp, maxLines = 1,
+                                                modifier = Modifier.clickable { showArtistEntry = true })
+                                        }
+                                        FavStar(isFav) { com.peace.nativeapp.data.FavBridge.toggle(song) }
+                                        Spacer(Modifier.width(8.dp))
+                                        CircleIcon(R.drawable.ic_more_dots, "更多") { showMenu = true }
+                                    }
+                                    Box(Modifier.weight(1f, fill = true).fillMaxWidth()) {
+                                        LyricsView(
+                                            lyrics = lyrics,
+                                            positionMs = (progress * durationMs).toLong(),
+                                            onSeek = onSeek,
+                                            totalDurationMs = durationMs,
+                                            playing = playing,
+                                            showTranslation = showTranslation,
+                                            showPhonetic = showPhonetic,
+                                            lyricSize = lyricSize,
+                                            onInteract = { revealControls() },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+                // ===== 歌词模式：控件覆盖层 =====
+                // 歌词区(Box151)全屏且高度恒定 → 不闪、满屏歌词；歌词自身 bottomFade 在控件区淡出 →
+                // 不透视、无背景遮罩层、无色差；控件 alpha 淡出，enabled=false 隐藏时不误触。
+                if (lyricMode) {
+                    val ctrlAlpha by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (controlsVisible) 1f else 0f,
+                        animationSpec = tween(200), label = "ctrlAlpha")
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .graphicsLayer { alpha = ctrlAlpha }
+                    ) {
+                        if (com.peace.nativeapp.data.LyricParser.hasLyricDecorations(lyrics)) {
+                            Box(Modifier.padding(start = 6.dp, bottom = 2.dp)) {
+                                TransBubbleButton(on = showTranslation || showPhonetic) {
+                                    showLyricMenu = true; revealControls()
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        PlayerControls(playing, progress, durationMs, onTogglePlay, onPrev, onNext, onSeek,
+                            onLyrics = { lyricMode = !lyricMode }, onQueue = { showQueue = true },
+                            currentLevel = qualityLevel, onQualityClick = { showQuality = true; revealControls() },
+                            audioBadge = audioBadge, enabled = controlsVisible)
+                        Spacer(Modifier.height(16.dp))
+                    }
+                }
+            }
+            // 封面模式：控件占布局，歌名行 MetaRowShared 自然落在控件上方，恢复原播放页布局
+            if (!lyricMode) {
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(14.dp))
+                    PlayerControls(playing, progress, durationMs, onTogglePlay, onPrev, onNext, onSeek,
+                        onLyrics = { lyricMode = true }, onQueue = { showQueue = true },
+                        currentLevel = qualityLevel, onQualityClick = { showQuality = true; revealControls() },
+                        audioBadge = audioBadge)
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+            }
+
+        // ===== 面板层 =====
+        if (showMenu) {
+            PlayerMoreMenu(
+                currentLevel = qualityLevel,
+                lyricSize = lyricSize,
+                speed = com.peace.nativeapp.data.AppSettings.playbackSpeed,
+                sleepMinutes = currentSleepMinutes,
+                eqPreset = com.peace.nativeapp.data.AppSettings.eqPresetState.value,
+                onQuality = { showMenu = false; showQuality = true },
+                onLyricSize = { onLyricSizeChange(it) },
+                onSpeed = { onSpeedChange(it) },
+                onSleep = { m -> currentSleepMinutes = m; onSleep(m) },
+                onSleepAfterSong = { com.peace.nativeapp.data.AppSettings.sleepAfterSong = it },
+                onEq = { onEqChange(it) },
+                onArtist = { showMenu = false; com.peace.nativeapp.ui.NavBridge.openArtist(song.artistText, song.platform) },
+                onAlbum = { showMenu = false; com.peace.nativeapp.ui.NavBridge.openAlbum(song) },
+                onAddPlaylist = {
+                    com.peace.nativeapp.data.FavBridge.toggle(song)
+                    toast(menuCtx, if (isFav) "已从资料库移除" else "已添加到资料库")
+                    showMenu = false
+                },
+                onShare = {
+                    // 对齐网页：请求服务器生成歌曲短链，分享文本带链接
+                    kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        val url = com.peace.nativeapp.data.ApiClient.shareUrl(song)
+                        val shareText = "正在听 ${song.name} - ${song.artistText} · PEACE MUSIC" +
+                            (if (!url.isNullOrEmpty()) "\n$url" else "")
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                        }
+                        runCatching { menuCtx.startActivity(android.content.Intent.createChooser(send, "分享歌曲")) }
+                    }
+                },
+                onDownload = { showMenu = false; showDownload = true },
+                onDismiss = { showMenu = false },
+            )
+        }
+        if (showLyricMenu) {
+            com.peace.nativeapp.ui.LyricDisplayMenu(
+                showPhonetic = showPhonetic,
+                showTranslation = showTranslation,
+                lyricSize = lyricSize,
+                onTogglePhonetic = {
+                    com.peace.nativeapp.data.AppSettings.showPhonetic = !showPhonetic
+                    revealControls()
+                },
+                onToggleTranslation = {
+                    com.peace.nativeapp.data.AppSettings.showTranslation = !showTranslation
+                    revealControls()
+                },
+                onLyricSize = { onLyricSizeChange(it) },
+                onDismiss = { showLyricMenu = false },
+            )
+        }
+        if (showDownload) {
+            com.peace.nativeapp.ui.DownloadSheet(song = song, onDismiss = { showDownload = false })
+        }
+        if (showQuality) QualityMenuCard(
+            currentLevel = qualityLevel,
+            onSelect = { onQualityChange(it.key); showQuality = false },
+            onDismiss = { showQuality = false },
+        )
+        if (showArtistEntry) {
+            com.peace.nativeapp.ui.ArtistEntrySheet(
+                artist = song.artistText,
+                album = song.album.ifEmpty { song.name },
+                artistCover = song.cover,
+                albumCover = song.cover,
+                onArtist = { showArtistEntry = false; com.peace.nativeapp.ui.NavBridge.openArtist(song.artistText, song.platform) },
+                onAlbum = { showArtistEntry = false; com.peace.nativeapp.ui.NavBridge.openAlbum(song) },
+                onDismiss = { showArtistEntry = false },
+            )
+        }
+        if (showQueue) HistoryPanel(song, playing, queue, c1, c2,
+            progress = progress, durationMs = durationMs, onSeek = onSeek,
+            onDismiss = { showQueue = false }, onTogglePlay = onTogglePlay,
+            onPrev = onPrev, onNext = onNext, onOpenLyrics = { showQueue = false; lyricMode = true },
+            onReorder = onReorder, currentLevel = qualityLevel, audioBadge = audioBadge,
+            onAddSimilar = { com.peace.nativeapp.ui.NavBridge.addSimilar() })
+        if (showComments) CommentsPanel(song, c1, c2, onDismiss = { showComments = false })
+    }
+}
+
+/** 翻译开关按钮：SP 同款"气泡带文/A"图标（on 实心底 / off 描边底）。 */
+@Composable
+private fun TransBubbleButton(on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val tick = rememberTick()
+    // 两态都用同一 SP 半透明图标（自带 0.68 alpha 磨砂底，能透出背景色）；
+    // 仅用 tint 区分：on=纯白高亮，off=灰色半透明，避免 off 状态发灰不透明。
+    Image(
+        painter = painterResource(R.drawable.ic_translate_sp_on),
+        contentDescription = "切换歌词翻译",
+        modifier = modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { tick(); onClick() },
+        colorFilter = if (on) null
+                      else androidx.compose.ui.graphics.ColorFilter.tint(Color.White.copy(0.55f)),
+    )
+}
+
+/**
+ * 全屏沉浸逐字歌词（对齐网页端 lwOn + Sonify）：
+ *  - YRC 逐字：暗底 + 到点柔和点亮（单字渐入 260ms），已唱行整行全亮
+ *  - 平滑滚动：当前行锚点定位到视口偏上（~18%），换句 tween 跟随，首帧瞬移
+ *  - 邻行轻微虚化/降透明，突出当前行
+ *  - 逐字扫光时钟下沉到「当前行」Canvas 内部（60Hz 只重绘当前行，不重组整列表）
+ */
+@Composable
+private fun LyricsView(
+    lyrics: List<com.peace.nativeapp.data.LyricLine>,
+    positionMs: Long,
+    onSeek: (Float) -> Unit,
+    totalDurationMs: Long,
+    playing: Boolean = true,
+    showTranslation: Boolean = true,
+    showPhonetic: Boolean = false,
+    lyricSize: Int = 25,
+    onInteract: () -> Unit = {},
+) {
+    if (lyrics.isEmpty()) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) {
+            Text("暂无歌词", color = Color.White.copy(0.4f), fontSize = 16.sp)
+        }
+        return
+    }
+
+    // Sonify 同款：歌词数据 → SyncedLyrics，交给 patched28 渲染库
+    val synced = remember(lyrics) { lyrics.toSyncedLyrics() }
+    val listState = rememberLyricsLazyListState()
+    val bigM = com.peace.nativeapp.ui.LargeScreen.metrics()
+
+    // 关键：歌词库要求 currentPosition 读取【Compose state】才会触发时间线刷新，
+    // 直接读播放器 getter 会导致歌词卡住不动。用 state 承载位置，播放中每帧推进。
+    var positionState by remember { mutableIntStateOf(com.peace.nativeapp.player.PlayerController.currentPositionMs().toInt()) }
+    // 关键修复：App 退到后台再回来，歌词库的自动跟随(auto-follow)会被挂起，
+    // 导致当前行不再滚到顶部锚点（截图：高亮行掉到屏幕下方）。
+    // 监听生命周期 ON_RESUME：刷新播放器真实进度 + 调用库的 resumeAutoScroll 重新锚定当前行。
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = object : androidx.lifecycle.LifecycleEventObserver {
+            override fun onStateChanged(source: androidx.lifecycle.LifecycleOwner, event: androidx.lifecycle.Lifecycle.Event) {
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    val pos = com.peace.nativeapp.player.PlayerController.currentPositionMs().coerceAtLeast(0).toInt()
+                    positionState = pos
+                    val idx = synced.getCurrentFirstHighlightLineIndexByTime(pos)
+                    // 库签名 resumeAutoScroll(clickPositionMs?, targetIndex?)；index<0 会抛异常，
+                    // 找不到高亮行时传 null 让库按当前进度自动定位（库的无参形式）。
+                    val safeIdx = if (idx >= 0) idx else null
+                    val start = if (idx >= 0) synced.lines.getOrNull(idx)?.start else null
+                    listState.resumeAutoScroll(start, safeIdx)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(playing) {
+        while (isActive) {
+            positionState = com.peace.nativeapp.player.PlayerController.currentPositionMs().coerceAtLeast(0).toInt()
+            if (playing) withFrameNanos { } else delay(120)
+        }
+    }
+
+    // 字号随调节即时生效（库排版器按 TextStyle 正确计算行高，放大不叠加）
+    // 关键：歌词库用 Canvas 直接绘制，不走全局 LocalTextStyle，必须显式传 fontFamily，
+    // 否则整行歌词回退系统字体（OPPO Sans）。跟随设置页的字体切换开关。
+    val lyricFont = com.peace.nativeapp.theme.appFontFamilyNow()
+    val mainStyle = TextStyle(
+        fontSize = lyricSize.sp,
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+        textAlign = TextAlign.Start,
+        fontFamily = lyricFont,
+    )
+    val transStyle = TextStyle(
+        fontSize = (lyricSize - 9).coerceAtLeast(11).sp,
+        fontWeight = FontWeight.Medium,
+        color = Color.White.copy(0.72f),
+        textAlign = TextAlign.Start,
+        fontFamily = lyricFont,
+    )
+    // 发音行（日语罗马音/粤语拼音）：比译文稍小，淡金色区分，跟随字号缩放
+    val phoneticStyle = TextStyle(
+        fontSize = (lyricSize - 10).coerceAtLeast(10).sp,
+        fontWeight = FontWeight.Normal,
+        color = Color(0xFFFFD98A).copy(0.9f),
+        textAlign = TextAlign.Start,
+        fontFamily = lyricFont,
+    )
+
+    KaraokeLyricsView(
+        listState = listState,
+        lyrics = synced,
+        currentPosition = { positionState },
+        onLineClicked = { line ->
+            if (totalDurationMs > 0) onSeek(line.start.toFloat() / totalDurationMs)
+            onInteract()
+        },
+        onLinePressed = { onInteract() },
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { onInteract() },
+                    onVerticalDrag = { _, _ -> },
+                    onDragEnd = {},
+                )
+            },
+        normalLineTextStyle = mainStyle,
+        translationTextStyle = transStyle,
+        phoneticTextStyle = phoneticStyle,
+        textColor = Color.White,
+        // iOS 动效（对齐 Sonify）：锚点 12%、邻行景深虚化、HDR 泛光关闭走 SDR
+        // 固定锚点：距歌词视口顶部固定距离。控件显隐导致歌词区高度变化时当前行不跳位
+        anchor = LyricsAnchor.Fixed(bigM.lyricAnchor),
+        topFade = LyricsFade.ToAnchor(bigM.topFade),
+        bottomFade = LyricsFade.Range(15f / 19f, 1f,
+            alphaStops = listOf(1f, 0.262f, 0.124f, 0.032f, 0f)),
+        useBlurEffect = true,
+        blurDelta = 2.5f,
+        maxBlurRadius = 9f,
+        showTranslation = showTranslation,
+        showPhonetic = showPhonetic,
+        itemSpacing = 22.dp,
+        scrollAnimationSpec = tween(650, easing = FastOutSlowInEasing),
+        blendMode = androidx.compose.ui.graphics.BlendMode.SrcOver,
+        motionProfile = LyricsMotionProfile.Kasumi,
+        // 底部留白：让最后一句歌词也能滚动到顶部锚点（对齐 SP：末尾留一个视口的高度）。
+        // 太小会导致最后几句停在下半屏不再自动上移；只在滚到底时生效，不影响中间行定位。
+        bottomContentPadding = 300.dp,
+    )
+}
+
+@Composable
+private fun MetaRow(song: Song, coverModel: String?, isFav: Boolean, onFav: () -> Unit, onMore: () -> Unit, onArtist: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(song.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500, initialDelayMillis = 1200))
+            Text(song.artistText, color = Color.White.copy(0.62f), fontSize = 16.sp, maxLines = 1,
+                modifier = Modifier.clickable { onArtist() })
+        }
+        Spacer(Modifier.width(12.dp))
+        FavStar(isFav, onFav)
+        Spacer(Modifier.width(12.dp))
+        CircleIcon(R.drawable.ic_more_dots, "更多", onMore)
+    }
+}
+
+@Composable
+private fun FavStar(on: Boolean, onClick: () -> Unit) {
+    val haptic = rememberHaptic()
+    val scale by animateFloatAsState(if (on) 1.15f else 1f, label = "star")
+    Image(painterResource(if (on) R.drawable.ic_star else R.drawable.ic_star_outline), "收藏",
+        Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(if (on) 0.34f else 0.16f))
+            .clickable { haptic(); onClick() }.padding(9.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+        colorFilter = ColorFilter.tint(Color.White))
+}
+
+@Composable
+private fun CircleIcon(res: Int, desc: String, onClick: () -> Unit) {
+    val tick = rememberTick()
+    Image(painterResource(res), desc,
+        Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(0.16f))
+            .clickable { tick(); onClick() }.padding(9.dp),
+        colorFilter = ColorFilter.tint(Color.White))
+}
+
+@Composable
+private fun SeekRow(progress: Float, durationMs: Long, onSeek: (Float) -> Unit,
+                    currentLevel: String = "lossless", onQualityClick: () -> Unit = {},
+                    audioBadge: String = "", enabled: Boolean = true) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf(0f) }
+    val shown = if (dragging) dragFraction else progress
+    Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+        .pointerInput(enabled) {
+            if (enabled) detectHorizontalDragGestures(
+                onDragStart = { dragging = true },
+                onHorizontalDrag = { change, _ ->
+                    change.consume()
+                    dragFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onSeek(dragFraction)
+                },
+                onDragEnd = { dragging = false },
+                onDragCancel = { dragging = false }
+            )
+        }
+        .clickable(enabled = enabled) { onSeek(0.5f) }
+        .background(Color.White.copy(0.18f))) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(shown.coerceIn(0.02f, 1f))
+            .background(Color.White.copy(0.85f)))
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(formatTime((durationMs * shown).toLong()), color = Color.White.copy(0.55f), fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (com.peace.nativeapp.data.AppSettings.qualityBadge) {
+                QualityChip(qualityShortName(currentLevel), onClick = if (enabled) onQualityClick else null)
+                // 实时音质检测徽标（网站同款：192kHz/24bit · FLAC）；检测中/失败时回退档位副标题
+                QualityChip(audioBadge.ifEmpty {
+                    QUALITY_OPTIONS.firstOrNull { it.key == currentLevel }?.sub?.replace("FLAC · ", "") ?: "FLAC"
+                })
+            }
+        }
+        Text("-" + formatTime((durationMs - (durationMs * shown).toLong()).coerceAtLeast(0)),
+            color = Color.White.copy(0.55f), fontSize = 12.sp)
+    }
+}
+
+/**
+ * 公共底部播放控件 —— 播放页 / 歌词页 / 历史记录页 完全共用同一个控件：
+ * 进度条 + 时间 + 音质胶囊 + 上一首/播放/下一首 + 评论/投屏/列表，高度与网页 CSS 一致。
+ */
+@Composable
+fun PlayerControls(
+    playing: Boolean,
+    progress: Float,
+    durationMs: Long,
+    onTogglePlay: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onSeek: (Float) -> Unit,
+    onLyrics: () -> Unit,
+    onQueue: () -> Unit,
+    playListLabel: String = "播放列表",
+    currentLevel: String = "lossless",
+    onQualityClick: () -> Unit = {},
+    audioBadge: String = "",
+    enabled: Boolean = true,
+) {
+    val haptic = rememberHaptic()
+    val tick = rememberTick()
+    // 切歌解析地址期间显示加载态，避免"点播放还是上首歌"的困惑
+    val buffering by com.peace.nativeapp.player.PlayerController.buffering.collectAsState()
+    // .np-seek margin-top:8px
+    SeekRow(progress, durationMs, onSeek, currentLevel = currentLevel, onQualityClick = onQualityClick,
+        audioBadge = audioBadge, enabled = enabled)
+    // .np-controls padding:10px 8px 6px；button 80×72；svg 36px
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 23.dp, bottom = 6.dp)
+        .height(72.dp), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        RippleIconBox(DpSize(80.dp, 72.dp), enabled, { haptic(); onPrev() }) {
+            Image(painterResource(R.drawable.ic_apple_prev), "上一首",
+                Modifier.size(width = 46.dp, height = 39.dp), colorFilter = ColorFilter.tint(Color.White))
+        }
+        RippleIconBox(DpSize(80.dp, 72.dp), enabled, {
+            haptic()
+            if (!buffering) onTogglePlay()
+        }) {
+            if (buffering) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.size(34.dp), color = Color.White,
+                    strokeWidth = 3.dp)
+            } else {
+                Image(painterResource(if (playing) R.drawable.ic_apple_pause else R.drawable.ic_apple_play), "播放",
+                    Modifier.size(38.dp), colorFilter = ColorFilter.tint(Color.White))
+            }
+        }
+        RippleIconBox(DpSize(80.dp, 72.dp), enabled, { haptic(); onNext() }) {
+            Image(painterResource(R.drawable.ic_apple_next), "下一首",
+                Modifier.size(width = 46.dp, height = 39.dp), colorFilter = ColorFilter.tint(Color.White))
+        }
+    }
+    // .np-bottom padding-top:2px；button 56×46；svg 26px
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceAround,
+        verticalAlignment = Alignment.CenterVertically) {
+        // 第一个图标保持原样，点击行为改为打开歌词界面
+        Box(Modifier.size(width = 56.dp, height = 46.dp).clickable(enabled = enabled) { tick(); onLyrics() }, Alignment.Center) {
+            Image(painterResource(R.drawable.ic_comment_web), "歌词",
+                Modifier.size(26.dp), colorFilter = ColorFilter.tint(Color.White.copy(0.78f)))
+        }
+        Box(Modifier.size(width = 56.dp, height = 46.dp).clickable(enabled = enabled) { tick() }, Alignment.Center) {
+            Image(painterResource(R.drawable.ic_cast), "投屏",
+                Modifier.size(26.dp), colorFilter = ColorFilter.tint(Color.White.copy(0.78f)))
+        }
+        Box(Modifier.size(width = 56.dp, height = 46.dp).clickable(enabled = enabled) { tick(); onQueue() }, Alignment.Center) {
+            Image(painterResource(R.drawable.ic_queue_list), playListLabel,
+                Modifier.size(26.dp), colorFilter = ColorFilter.tint(Color.White.copy(0.78f)))
+        }
+    }
+    // 底部三图标距手势条留白
+    Spacer(Modifier.height(14.dp))
+}
+
+/**
+ * 带白色圆形涟漪的可点击区域（对齐 SP：点击时从中心扩散半透明白圆）。
+ * 用 Animatable 驱动，动画期间不触发重组；enabled=false 时不拦截、无涟漪。
+ */
+@Composable
+private fun RippleIconBox(
+    size: androidx.compose.ui.unit.DpSize,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val anim = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    Box(
+        Modifier.size(size)
+            .clip(CircleShape)
+            .drawBehind {
+                val p = anim.value
+                if (p > 0f) {
+                    val maxR = kotlin.math.max(size.width.toPx(), size.height.toPx()) * 0.62f
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.28f * (1f - p)),
+                        radius = maxR * p,
+                        center = center,
+                    )
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { _ ->
+                    scope.launch {
+                        anim.snapTo(0f)
+                        anim.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing))
+                        anim.snapTo(0f)
+                    }
+                    onClick()
+                }
+            },
+        Alignment.Center,
+    ) { content() }
+}
+
+@Composable
+private fun QualityChip(text: String, onClick: (() -> Unit)? = null) {
+    // 网页 .np-quality：font 11px / padding 3px 12px / radius=高度一半 → 扁胶囊，宽度随字数自适应
+    Box(Modifier.height(22.dp).clip(RoundedCornerShape(percent = 50)).background(Color.White.copy(0.18f))
+        .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+        .padding(horizontal = 12.dp), Alignment.Center) {
+        Text(text, color = Color.White.copy(0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp, maxLines = 1)
+    }
+}
+
+
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@Composable
+private fun SharedTransitionScope.MetaRowShared(
+    song: Song, isFav: Boolean, onFav: () -> Unit, onMore: () -> Unit,
+    animatedScope: androidx.compose.animation.AnimatedVisibilityScope,
+    onArtist: () -> Unit = {}
+) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(song.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500, initialDelayMillis = 1200))
+            Text(song.artistText, color = Color.White.copy(0.62f), fontSize = 16.sp, maxLines = 1,
+                modifier = Modifier.clickable { onArtist() })
+        }
+        Spacer(Modifier.width(12.dp))
+        FavStar(isFav, onFav)
+        Spacer(Modifier.width(12.dp))
+        CircleIcon(R.drawable.ic_more_dots, "更多", onMore)
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    if (ms <= 0) return "0:00"
+    val s = ms / 1000
+    return "%d:%02d".format(s / 60, s % 60)
+}
+
+private fun toast(ctx: android.content.Context, msg: String) {
+    android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+}
