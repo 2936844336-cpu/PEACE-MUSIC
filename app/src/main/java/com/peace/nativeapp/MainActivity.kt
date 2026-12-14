@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
         // 初始化网站数据客户端：恢复登录态 + 启用本地缓存（与网页端同源同机制）
         ApiClient.init(this)
         com.peace.nativeapp.data.AppSettings.init(this)
+        com.peace.nativeapp.data.LocalMusicEngine.bindContext(this)
         com.peace.nativeapp.ui.Haptics.init(this)
         com.peace.nativeapp.player.PlayerController.init(this)
         // Android 13+ 通知权限（媒体播放前台通知必需）

@@ -175,6 +175,12 @@ fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onReplayGuide: () -> Unit =
                     accent = true,
                     onClick = { openUrl(ctx, "https://www.coolapk.com/u/14920949") }
                 )
+                Divider()
+                AboutRow(
+                    "前往我们的 GitHub 开源项目", "查看源码 · 提交 Issue · 一起完善 PEACE MUSIC",
+                    accent = true,
+                    onClick = { openUrl(ctx, "https://github.com/2936844336-cpu/PEACE-MUSIC") }
+                )
             }
         }
     }
@@ -227,6 +233,7 @@ private data class AckGroup(val title: String, val items: List<AckItem>)
 private val ACK_GROUPS = listOf(
     AckGroup("项目", listOf(
         AckItem("Sonify", "逐字歌词渲染引擎（lyrics-ui patched28）：扫色前沿 / 辉光 / 景深虚化 / 弹簧跟随，本 App 歌词核心。", "https://github.com/XiaoZhi0729/Sonify"),
+        AckItem("Flamingo", "仿 Apple Music 风格的安卓本地音乐播放器（Yos-X）：参考了其歌词解析排版理念与播放界面美学。", "https://github.com/Yos-X/FlamingoHere"),
         AckItem("kyant0 / Backdrop", "液态玻璃与背景模糊采样（Backdrop / Shape），毛玻璃质感与折射效果。", "https://github.com/Kyant0/Backdrop"),
         AckItem("PEACE MUSIC Web", "本 App 的数据源与样式参考，网页端同款账号 / 搜索 / 歌单同步。", "https://music.lnjzzyh.xyz"),
         AckItem("Aura Player", "底部 dock 与液态玻璃设计参考（ColdP/AuraPlayer）。", "https://github.com/ColdP/AuraPlayer"),

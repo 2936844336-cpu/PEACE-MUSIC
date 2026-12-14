@@ -9,7 +9,7 @@
 [![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-green.svg)](https://developer.android.com/jetpack/compose)
 [![License](https://img.shields.io/badge/license-Source%20Available-orange.svg)](#license)
 
-[简体中文](README.md) · [English](README_EN.md) · [Report an Issue](https://github.com/yourname/PEACE-MUSIC/issues)
+[简体中文](README.md) · [English](README_EN.md) · [Report an Issue](https://github.com/2936844336-cpu/PEACE-MUSIC/issues)
 
 </div>
 
@@ -98,6 +98,7 @@ PEACE MUSIC stands on the shoulders of these excellent open-source projects and 
 | Project | Description | Link |
 | :--- | :--- | :--- |
 | Sonify | Word-by-word lyric rendering engine (lyrics-ui patched28), the core of this app's lyrics | [GitHub](https://github.com/XiaoZhi0729/Sonify) |
+| Flamingo | An Apple Music-style local music player for Android; referenced its lyric parsing/layout approach and playback UI aesthetics | [GitHub](https://github.com/Yos-X/FlamingoHere) |
 | kyant0 / Backdrop | Liquid glass & background blur sampling, frosted texture and refraction | [GitHub](https://github.com/Kyant0/Backdrop) |
 | Aura Player | Reference for bottom dock and liquid-glass design | [GitHub](https://github.com/ColdP/AuraPlayer) |
 

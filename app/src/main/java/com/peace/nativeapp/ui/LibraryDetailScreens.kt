@@ -241,7 +241,12 @@ fun AllPlaylistsScreen(
 ) {
     var filter by remember { mutableStateOf("all") }
     val platforms = listOf("all" to "全部", "ncm" to "网易云音乐", "qq" to "QQ音乐", "kugou" to "酷狗音乐", "kuwo" to "酷我音乐")
-    val shown = remember(playlists, filter) { if (filter == "all") playlists else playlists.filter { it.platform == filter } }
+    // 置顶歌单始终排最前（与"我的歌单"页一致）：筛选后把 pinned 的提到前面，
+    // 保证打开全部歌单页就能看到置顶的前两个歌单，而不是被随机歌单挤到后面。
+    val shown = remember(playlists, filter) {
+        val filtered = if (filter == "all") playlists else playlists.filter { it.platform == filter }
+        filtered.sortedByDescending { it.pinned }
+    }
     Column(Modifier.fillMaxSize().background(appBg())) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -362,7 +367,9 @@ fun LocalMusicScreen(onBack: () -> Unit, onPlayLocal: (List<LocalTrack>, Int) ->
                 Row(Modifier.fillMaxWidth().clickable { onPlayLocal(tracks, tracks.indexOf(t)) }
                         .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(50.dp).clip(RoundedCornerShape(8.dp)).background(appChip())) {
-                        AsyncImage(model = t.coverUrl.takeIf { it.isNotEmpty() }?.let { com.peace.nativeapp.data.ApiClient.imageUrl(it) },
+                        // 优先用本地缓存封面（离线可用），否则用网络 URL
+                        AsyncImage(model = t.coverPath.takeIf { it.isNotEmpty() }
+                            ?: t.coverUrl.takeIf { it.isNotEmpty() }?.let { com.peace.nativeapp.data.ApiClient.imageUrl(it) },
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
                             error = painterResource(R.drawable.lib_song))

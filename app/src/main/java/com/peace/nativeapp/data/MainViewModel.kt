@@ -53,10 +53,19 @@ class MainViewModel : ViewModel() {
         }
         viewModelScope.launch {
             // 传 platform/songId/artist，服务器按平台+歌手精确匹配，避免同名翻唱歌词串台
-            val data = ApiClient.lyric(song.name, song.platform, song.songId, song.artistText)
+            var data = ApiClient.lyric(song.name, song.platform, song.songId, song.artistText)
             if (seq != lyricReqSeq) return@launch  // 已有更新的请求，丢弃旧结果
-            val raw = if (data.yrc.isNotBlank()) data.yrc else data.lrc
-            _lyrics.value = com.peace.nativeapp.data.LyricParser.parse(raw, data.tlyric, data.roma)
+            var raw = if (data.yrc.isNotBlank()) data.yrc else data.lrc
+            var parsed = com.peace.nativeapp.data.LyricParser.parse(raw, data.tlyric, data.roma)
+            // 兜底：首次解析为空（歌词缺失/乱码/接口未命中）→ 去掉 songId 重新联网智能匹配一次，
+            // 避免"暂无歌词"却不联网。服务器已清理乱码库并加了入库防护。
+            if (parsed.isEmpty()) {
+                data = ApiClient.lyric(song.name, "qq", "", song.artistText)
+                if (seq != lyricReqSeq) return@launch
+                raw = if (data.yrc.isNotBlank()) data.yrc else data.lrc
+                parsed = com.peace.nativeapp.data.LyricParser.parse(raw, data.tlyric, data.roma)
+            }
+            _lyrics.value = parsed
         }
     }
 

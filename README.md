@@ -9,7 +9,7 @@
 [![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-green.svg)](https://developer.android.com/jetpack/compose)
 [![License](https://img.shields.io/badge/license-Source%20Available-orange.svg)](#许可证)
 
-[简体中文](README.md) · [English](README_EN.md) · [问题反馈](https://github.com/yourname/PEACE-MUSIC/issues)
+[简体中文](README.md) · [English](README_EN.md) · [问题反馈](https://github.com/2936844336-cpu/PEACE-MUSIC/issues)
 
 </div>
 
@@ -98,6 +98,7 @@ PEACE MUSIC 站在以下优秀开源项目与库的肩膀上：
 | 项目 | 说明 | 链接 |
 | :--- | :--- | :--- |
 | Sonify | 逐字歌词渲染引擎（lyrics-ui patched28），本 App 歌词核心 | [GitHub](https://github.com/XiaoZhi0729/Sonify) |
+| Flamingo | 仿 Apple Music 风格的安卓本地音乐播放器，参考了其歌词解析排版理念与播放界面美学 | [GitHub](https://github.com/Yos-X/FlamingoHere) |
 | kyant0 / Backdrop | 液态玻璃与背景模糊采样，毛玻璃质感与折射效果 | [GitHub](https://github.com/Kyant0/Backdrop) |
 | Aura Player | 底部 Dock 与液态玻璃设计参考 | [GitHub](https://github.com/ColdP/AuraPlayer) |
 
