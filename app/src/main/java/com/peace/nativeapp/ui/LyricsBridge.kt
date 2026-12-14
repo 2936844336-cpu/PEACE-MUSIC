@@ -54,14 +54,16 @@ fun List<LyricLine>.toSyncedLyrics(
                 )
             }
 
-            // 副行（译文位）内容：按开关把「发音」和「中文翻译」拼成多行。
-            // 不依赖库的 showPhonetic（该渲染通道在本项目验证不显示），
-            // 而是走已验证可显示的 translation 通道，日语罗马音/粤拼/韩语罗马音都能正常呈现。
-            val subLines = mutableListOf<String>()
-            if (showPhonetic && line.phonetic.isNotBlank()) subLines.add(line.phonetic)
-            if (showTranslation && line.translation.isNotBlank()) subLines.add(line.translation)
-            val subText = subLines.joinToString("\n").ifEmpty { null }
-
+            // 副行（translation 通道，单行）二选一（对齐 AuraPlayer 的 below() 逻辑）：
+            //   - 翻译开 → 显示译文；
+            //   - 翻译关 + 发音开 → 在原译文位置显示罗马音/粤拼/韩语罗马音。
+            // 单行渲染，不依赖库那套不生效的 showPhonetic 通道，一定能显示。
+            // showTranslation/showPhonetic 变化时调用方重建 SyncedLyrics（remember key 含开关），实时生效。
+            val subText = when {
+                showTranslation && line.translation.isNotBlank() -> line.translation
+                !showTranslation && showPhonetic && line.phonetic.isNotBlank() -> line.phonetic
+                else -> null
+            }
             KaraokeLine.MainKaraokeLine(
                 syllables = syllables,
                 translation = subText,

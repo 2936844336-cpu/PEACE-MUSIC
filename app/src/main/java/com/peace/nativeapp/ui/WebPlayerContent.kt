@@ -536,8 +536,8 @@ private fun LyricsView(
         useBlurEffect = true,
         blurDelta = 2.5f,
         maxBlurRadius = 9f,
-        // 副行内容已按 showTranslation/showPhonetic 开关在 toSyncedLyrics 里拼好，
-        // 这里固定 true 让拼好的副行（发音+译文）显示；库的 showPhonetic 通道不使用。
+        // 副行已按「翻译/罗马音二选一」拼好（见 toSyncedLyrics），这里固定 true 让它显示。
+        // 库的 showPhonetic 通道不生效，不使用。
         showTranslation = true,
         showPhonetic = false,
         itemSpacing = 22.dp,
