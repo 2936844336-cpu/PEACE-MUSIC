@@ -92,11 +92,12 @@ object AppSettings {
         get() = getInt("lyric_size", 25)
         set(v) = putInt("lyric_size", v)
 
-    // 歌词发音（QQ 罗马音/粤拼）：可观察状态 + 持久化，默认关闭
-    val showPhoneticState = mutableStateOf(get("show_phonetic", false))
+    // 歌词音译（日语罗马音/粤拼/韩语罗马音）：可观察状态 + 持久化，默认开启。
+    // 用 v2 key 让老版本用户也迁移到"默认开"，与 SP「显示音译/罗马音」开关默认一致。
+    val showPhoneticState = mutableStateOf(get("show_phonetic_v2", true))
     var showPhonetic: Boolean
-        get() = get("show_phonetic", false)
-        set(v) { put("show_phonetic", v); showPhoneticState.value = v }
+        get() = get("show_phonetic_v2", true)
+        set(v) { put("show_phonetic_v2", v); showPhoneticState.value = v }
 
     // 歌词翻译：可观察状态 + 持久化，默认开启
     val showTranslationState = mutableStateOf(get("show_translation", true))

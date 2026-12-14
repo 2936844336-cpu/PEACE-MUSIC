@@ -343,19 +343,13 @@ fun WebPlayerContent(
                 showPhonetic = showPhonetic,
                 showTranslation = showTranslation,
                 lyricSize = lyricSize,
-                // 发音与译文二选一，且副行由翻译开关决定：翻译关=罗马音、翻译开=译文。
-                // 菜单里「发音开」与「翻译开」互斥：点显示发音→关翻译（罗马音出现）；
-                // 点隐藏翻译→同步置发音开（菜单显示"隐藏发音"✓，与罗马音显示状态一致）。
+                // 音译与翻译为独立开关，可同时显示（对齐 SP「显示音译/罗马音：与翻译同时显示」）。
                 onTogglePhonetic = {
-                    val next = !showPhonetic
-                    com.peace.nativeapp.data.AppSettings.showPhonetic = next
-                    com.peace.nativeapp.data.AppSettings.showTranslation = !next
+                    com.peace.nativeapp.data.AppSettings.showPhonetic = !showPhonetic
                     revealControls()
                 },
                 onToggleTranslation = {
-                    val next = !showTranslation
-                    com.peace.nativeapp.data.AppSettings.showTranslation = next
-                    com.peace.nativeapp.data.AppSettings.showPhonetic = !next
+                    com.peace.nativeapp.data.AppSettings.showTranslation = !showTranslation
                     revealControls()
                 },
                 onLyricSize = { onLyricSizeChange(it) },
@@ -479,8 +473,11 @@ private fun LyricsView(
     // 关键：歌词库用 Canvas 直接绘制，不走全局 LocalTextStyle，必须显式传 fontFamily，
     // 否则整行歌词回退系统字体（OPPO Sans）。跟随设置页的字体切换开关。
     val lyricFont = com.peace.nativeapp.theme.appFontFamilyNow()
-    // 关键：不要用 lineHeight / lineHeightStyle —— 实测一旦显式设置，
-    // 歌词库的副行（译文/罗马音）就不再渲染（副行高度为 0）。保持纯 fontSize。
+    // 严格对齐 Sonify：主行（normal）不带 lineHeight，副行（译文/音译）必须带明确 lineHeight
+    // + compact LineHeightStyle，库才会为副行分配高度并绘制（否则副行高度为 0 不显示）。
+    val compactLineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+        androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+        androidx.compose.ui.text.style.LineHeightStyle.Trim.None)
     val mainStyle = TextStyle(
         fontSize = lyricSize.sp,
         fontWeight = FontWeight.Bold,
@@ -488,16 +485,22 @@ private fun LyricsView(
         textAlign = TextAlign.Start,
         fontFamily = lyricFont,
     )
+    val transFs = (lyricSize - 9).coerceAtLeast(11)
     val transStyle = TextStyle(
-        fontSize = (lyricSize - 9).coerceAtLeast(11).sp,
+        fontSize = transFs.sp,
+        lineHeight = (transFs * 1.25f).sp,
+        lineHeightStyle = compactLineHeightStyle,
         fontWeight = FontWeight.Medium,
         color = Color.White.copy(0.72f),
         textAlign = TextAlign.Start,
         fontFamily = lyricFont,
     )
-    // 发音行（日语罗马音/粤语拼音）：二选一方案下不走此样式，保留占位。
+    // 发音行（日语罗马音/粤语拼音/韩语罗马音）
+    val phoneticFs = (lyricSize - 10).coerceAtLeast(10)
     val phoneticStyle = TextStyle(
-        fontSize = (lyricSize - 10).coerceAtLeast(10).sp,
+        fontSize = phoneticFs.sp,
+        lineHeight = (phoneticFs * 1.2f).sp,
+        lineHeightStyle = compactLineHeightStyle,
         fontWeight = FontWeight.Normal,
         color = Color(0xFFFFD98A).copy(0.9f),
         textAlign = TextAlign.Start,
@@ -535,9 +538,9 @@ private fun LyricsView(
         useBlurEffect = true,
         blurDelta = 2.5f,
         maxBlurRadius = 9f,
-        // 副行（译文/罗马音）已内嵌进主行文本，库的 translation/phonetic 通道都不再用。
-        showTranslation = false,
-        showPhonetic = false,
+        // 译文与音译两个独立通道，可同时显示（对齐 SP 设置「显示音译/罗马音：与翻译同时显示」）。
+        showTranslation = showTranslation,
+        showPhonetic = showPhonetic,
         // 关键（对齐 Sonify）：库用 sceneCacheKey 缓存歌词预处理结果。若 key 不变，
         // 切换翻译/发音开关后库仍用旧缓存，副行不刷新（罗马音一直不显示）。
         // 把开关/字号/歌词纳入 key，强制切换时重建 scene。

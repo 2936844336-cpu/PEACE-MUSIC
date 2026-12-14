@@ -30,46 +30,42 @@ fun List<LyricLine>.toSyncedLyrics(
                     ?: (lineStart + 5000)
             }
 
-            // 副行内容二选一：翻译开→译文；翻译关→罗马音/粤拼/韩语罗马音。
-            val subText = when {
-                showTranslation && line.translation.isNotBlank() -> line.translation
-                !showTranslation && line.phonetic.isNotBlank() -> line.phonetic
-                else -> null
-            }
-            // 库的副行（translation/phonetic 通道）在本项目始终不稳定，
-            // 改用【主行内嵌】：把副行作为 "\n"+文本 追加到最后一个音节的内容里，
-            // 主行渲染是确定工作的（日文原文一直显示），因此副行一定被画出来。
-            // 追加的音节时间点设在行末（lineEnd-1..lineEnd），不影响前面逐字高亮。
             val syllables = if (line.words.isNotEmpty()) {
                 var cursor = lineStart
-                val ws = line.words.map { w ->
+                line.words.map { w ->
                     val s = w.startMs.coerceAtLeast(cursor)
                     val e = (w.startMs + w.durationMs).coerceAtLeast(s)
                     val syllable = KaraokeSyllable(
-                        w.char, s.toInt(), e.toInt(), null,
+                        w.char,
+                        s.toInt(),
+                        e.toInt(),
+                        null,
                         if (w.char.any { it.code in 0x4e00..0x9fff }) "zh-Hans" else "en",
                     )
                     cursor = e
                     syllable
-                }.toMutableList()
-                if (!subText.isNullOrBlank()) {
-                    ws.add(KaraokeSyllable("\n" + subText, (lineEnd - 1).coerceAtLeast(lineStart).toInt(),
-                        lineEnd.toInt(), null, "sub"))
                 }
-                ws.toList()
             } else {
-                val base = line.text
-                val tail = if (!subText.isNullOrBlank()) "\n" + subText else ""
-                listOf(KaraokeSyllable(base + tail, lineStart.toInt(), lineEnd.toInt(), null,
-                    if (line.text.any { it.code in 0x4e00..0x9fff }) "zh-Hans" else "en"))
+                listOf(
+                    KaraokeSyllable(
+                        line.text, lineStart.toInt(), lineEnd.toInt(), null,
+                        if (line.text.any { it.code in 0x4e00..0x9fff }) "zh-Hans" else "en",
+                    )
+                )
             }
+
+            // 严格对齐 Sonify：译文与音译是两个独立字段，可同时显示。
+            // - translation = 纯译文；phonetic = 罗马音/粤拼/韩语罗马音（KRC 音译）。
+            // - 两个开关（showTranslation/showPhonetic）分别交给库的对应通道。
+            // - 库靠 sceneCacheKey 缓存排版，开关变化必须反映到 key（见 WebPlayerContent）。
+            // - 音译行要有明确 lineHeight，否则库算高度为 0 不画（见 phoneticTextStyle）。
             KaraokeLine.MainKaraokeLine(
                 syllables = syllables,
-                translation = null, // 副行已内嵌到主行文本，避免重复显示
+                translation = line.translation.ifEmpty { null },
                 alignment = KaraokeAlignment.Start,
                 start = lineStart.toInt(),
                 end = lineEnd.toInt(),
-                phonetic = null,
+                phonetic = line.phonetic.ifEmpty { null },
             )
         }
     )
