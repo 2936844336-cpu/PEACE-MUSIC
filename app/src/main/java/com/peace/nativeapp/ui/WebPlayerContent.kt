@@ -538,9 +538,10 @@ private fun LyricsView(
         useBlurEffect = true,
         blurDelta = 2.5f,
         maxBlurRadius = 9f,
-        // 译文与音译两个独立通道，可同时显示（对齐 SP 设置「显示音译/罗马音：与翻译同时显示」）。
-        showTranslation = showTranslation,
-        showPhonetic = showPhonetic,
+        // 译文+罗马音已按开关拼进 translation（见 toSyncedLyrics），固定 true 让拼好的两行显示。
+        // 若传 showTranslation，关翻译时库会隐藏整个 translation 通道，罗马音也跟着没了。
+        showTranslation = true,
+        showPhonetic = false,
         // 关键（对齐 Sonify）：库用 sceneCacheKey 缓存歌词预处理结果。若 key 不变，
         // 切换翻译/发音开关后库仍用旧缓存，副行不刷新（罗马音一直不显示）。
         // 把开关/字号/歌词纳入 key，强制切换时重建 scene。

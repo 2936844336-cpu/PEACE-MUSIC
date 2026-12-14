@@ -54,18 +54,20 @@ fun List<LyricLine>.toSyncedLyrics(
                 )
             }
 
-            // 严格对齐 Sonify：译文与音译是两个独立字段，可同时显示。
-            // - translation = 纯译文；phonetic = 罗马音/粤拼/韩语罗马音（KRC 音译）。
-            // - 两个开关（showTranslation/showPhonetic）分别交给库的对应通道。
-            // - 库靠 sceneCacheKey 缓存排版，开关变化必须反映到 key（见 WebPlayerContent）。
-            // - 音译行要有明确 lineHeight，否则库算高度为 0 不画（见 phoneticTextStyle）。
+            // 库的 phonetic 通道在本项目不渲染，改用确定工作的 translation 通道同时承载两行：
+            //   译文在上、罗马音在下，用 \n 分隔（SP 效果：两者可同时显示）。
+            // 开关：翻译开→含译文；音译开→含罗马音；两个都开→两行都显示。
+            val parts = mutableListOf<String>()
+            if (showTranslation && line.translation.isNotBlank()) parts.add(line.translation)
+            if (showPhonetic && line.phonetic.isNotBlank()) parts.add(line.phonetic)
+            val sub = parts.joinToString("\n").ifEmpty { null }
             KaraokeLine.MainKaraokeLine(
                 syllables = syllables,
-                translation = line.translation.ifEmpty { null },
+                translation = sub,
                 alignment = KaraokeAlignment.Start,
                 start = lineStart.toInt(),
                 end = lineEnd.toInt(),
-                phonetic = line.phonetic.ifEmpty { null },
+                phonetic = null,
             )
         }
     )
