@@ -535,9 +535,8 @@ private fun LyricsView(
         useBlurEffect = true,
         blurDelta = 2.5f,
         maxBlurRadius = 9f,
-        // 副行已按「翻译/罗马音二选一」拼好（见 toSyncedLyrics），这里固定 true 让它显示。
-        // 库的 showPhonetic 通道不生效，不使用。
-        showTranslation = true,
+        // 副行（译文/罗马音）已内嵌进主行文本，库的 translation/phonetic 通道都不再用。
+        showTranslation = false,
         showPhonetic = false,
         // 关键（对齐 Sonify）：库用 sceneCacheKey 缓存歌词预处理结果。若 key 不变，
         // 切换翻译/发音开关后库仍用旧缓存，副行不刷新（罗马音一直不显示）。
