@@ -343,12 +343,17 @@ fun WebPlayerContent(
                 showPhonetic = showPhonetic,
                 showTranslation = showTranslation,
                 lyricSize = lyricSize,
+                // 发音与译文二选一：点发音→开发音、关翻译（显示罗马音）；点翻译→反之。
                 onTogglePhonetic = {
-                    com.peace.nativeapp.data.AppSettings.showPhonetic = !showPhonetic
+                    val next = !showPhonetic
+                    com.peace.nativeapp.data.AppSettings.showPhonetic = next
+                    if (next) com.peace.nativeapp.data.AppSettings.showTranslation = false
                     revealControls()
                 },
                 onToggleTranslation = {
-                    com.peace.nativeapp.data.AppSettings.showTranslation = !showTranslation
+                    val next = !showTranslation
+                    com.peace.nativeapp.data.AppSettings.showTranslation = next
+                    if (next) com.peace.nativeapp.data.AppSettings.showPhonetic = false
                     revealControls()
                 },
                 onLyricSize = { onLyricSizeChange(it) },
@@ -472,12 +477,10 @@ private fun LyricsView(
     // 关键：歌词库用 Canvas 直接绘制，不走全局 LocalTextStyle，必须显式传 fontFamily，
     // 否则整行歌词回退系统字体（OPPO Sans）。跟随设置页的字体切换开关。
     val lyricFont = com.peace.nativeapp.theme.appFontFamilyNow()
-    val compactLineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-        androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
-        androidx.compose.ui.text.style.LineHeightStyle.Trim.None)
+    // 关键：不要用 lineHeight / lineHeightStyle —— 实测一旦显式设置，
+    // 歌词库的副行（译文/罗马音）就不再渲染（副行高度为 0）。保持纯 fontSize。
     val mainStyle = TextStyle(
         fontSize = lyricSize.sp,
-        lineHeight = (lyricSize * 1.28f).sp,
         fontWeight = FontWeight.Bold,
         color = Color.White,
         textAlign = TextAlign.Start,
@@ -485,20 +488,14 @@ private fun LyricsView(
     )
     val transStyle = TextStyle(
         fontSize = (lyricSize - 9).coerceAtLeast(11).sp,
-        lineHeight = ((lyricSize - 9).coerceAtLeast(11) * 1.25f).sp,
-        lineHeightStyle = compactLineHeightStyle,
         fontWeight = FontWeight.Medium,
         color = Color.White.copy(0.72f),
         textAlign = TextAlign.Start,
         fontFamily = lyricFont,
     )
-    // 发音行（日语罗马音/粤语拼音）：比译文稍小，淡金色区分，跟随字号缩放。
-    // 关键：库按 lineHeight 计算发音行高，必须给明确值，否则发音行高为 0 不渲染。
-    val phoneticFs = (lyricSize - 10).coerceAtLeast(10)
+    // 发音行（日语罗马音/粤语拼音）：二选一方案下不走此样式，保留占位。
     val phoneticStyle = TextStyle(
-        fontSize = phoneticFs.sp,
-        lineHeight = (phoneticFs * 1.18f).sp,
-        lineHeightStyle = compactLineHeightStyle,
+        fontSize = (lyricSize - 10).coerceAtLeast(10).sp,
         fontWeight = FontWeight.Normal,
         color = Color(0xFFFFD98A).copy(0.9f),
         textAlign = TextAlign.Start,
