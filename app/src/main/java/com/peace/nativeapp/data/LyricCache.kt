@@ -14,13 +14,13 @@ object LyricCache {
     private var sp: SharedPreferences? = null
 
     fun init(ctx: Context) {
-        sp = ctx.applicationContext.getSharedPreferences("lyric_cache_v2", Context.MODE_PRIVATE)
+        sp = ctx.applicationContext.getSharedPreferences("lyric_cache_v3", Context.MODE_PRIVATE)
     }
 
     /** 生成稳定 key：平台+songId，缺省用 名|歌手 的 MD5 */
     fun key(name: String, platform: String, songId: String, artist: String): String {
-        // v2 前缀：升级后旧缓存(可能无 roma)自动失效，重新下载完整数据
-        val raw = "v2|" + if (songId.isNotBlank()) "$platform:$songId"
+        // v3 前缀：升级后旧缓存(QQ roma/无 roma)自动失效，重新下载网易云标准 roma
+        val raw = "v3|" + if (songId.isNotBlank()) "$platform:$songId"
                   else "$name|$artist|$platform"
         return try {
             val md5 = MessageDigest.getInstance("MD5").digest(raw.toByteArray(Charsets.UTF_8))

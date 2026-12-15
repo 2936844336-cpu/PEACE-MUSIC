@@ -65,20 +65,28 @@ class MainViewModel : ViewModel() {
             val cachedRaw = data?.let { if (it.yrc.isNotBlank()) it.yrc else it.lrc } ?: ""
             val needFetch = data == null || (isJapanese(cachedRaw) && data.roma.isBlank())
             if (needFetch) {
-                // 依次尝试：纯歌名+QQ → 原歌名+QQ → 原 platform+songId
-                var fetched = ApiClient.lyric(pureName.ifBlank { song.name }, "qq", "", song.artistText)
+                // 关键：先用歌曲【原本的 platform+songId】请求。
+                // 这样服务器能拿精确 songId 直接调网易云拿 romalrc（无需靠歌名/歌手模糊搜，成功率最高）。
+                // 搜索结果/首页推荐里网易云音源的歌，靠这一步才能拿到网易云罗马音。
+                var fetched = ApiClient.lyric(song.name, song.platform, song.songId, song.artistText)
                 if (seq != lyricReqSeq) return@launch
+                // 没歌词 → 纯歌名+QQ 再试
                 if (fetched.yrc.isBlank() && fetched.lrc.isBlank()) {
-                    fetched = ApiClient.lyric(song.name, "qq", "", song.artistText)
+                    fetched = ApiClient.lyric(pureName.ifBlank { song.name }, "qq", "", song.artistText)
                     if (seq != lyricReqSeq) return@launch
                 }
-                if (fetched.yrc.isBlank() && fetched.lrc.isBlank()) {
-                    fetched = ApiClient.lyric(song.name, song.platform, song.songId, song.artistText)
+                // 有歌词但日文没 roma → 用纯歌名+QQ 再取一次（服务器会补网易云 roma）
+                if (isJapanese(if (fetched.yrc.isNotBlank()) fetched.yrc else fetched.lrc) && fetched.roma.isBlank() && pureName.length >= 2) {
+                    val retry = ApiClient.lyric(pureName, "qq", "", song.artistText)
                     if (seq != lyricReqSeq) return@launch
+                    if (retry.roma.isNotBlank()) fetched = fetched.copy(roma = retry.roma)
                 }
                 data = fetched
                 com.peace.nativeapp.data.LyricCache.save(cacheKey, data)
             }
+
+            // 缓存命中不再二次联网补 roma（避免"先 QQ 后网易云"闪一下）：
+            // 缓存版本已升级 v3，里面存的就是服务器返回的最终数据（外语歌已含网易云 roma）。
 
             val raw = if (data.yrc.isNotBlank()) data.yrc else data.lrc
             // 允许本地兜底：forceCloud 关时一定用；forceCloud 开但云端 roma 也确实拿不到时，
