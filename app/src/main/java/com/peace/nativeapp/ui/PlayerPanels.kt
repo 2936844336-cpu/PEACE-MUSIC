@@ -282,14 +282,12 @@ fun HistoryPanel(
                     Text(song.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Text(song.artistText, color = Color.White.copy(0.6f), fontSize = 13.sp, maxLines = 1)
                 }
-                    Image(painterResource(if (isFav) R.drawable.ic_star else R.drawable.ic_star_outline), "收藏",
-                        Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(0.14f))
-                            .clickable { com.peace.nativeapp.data.FavBridge.toggle(song) }.padding(4.dp),
+                    Image(painterResource(if (isFav) R.drawable.ic_nowplaying_favorited else R.drawable.ic_nowplaying_favorite), "收藏",
+                        Modifier.size(28.dp).clickable { com.peace.nativeapp.data.FavBridge.toggle(song) },
                         colorFilter = ColorFilter.tint(Color.White))
                 Spacer(Modifier.width(10.dp))
-                Image(painterResource(R.drawable.ic_more_dots), "更多",
-                    Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(0.14f))
-                        .clickable { /* 播放列表面板更多：暂无独立菜单 */ }.padding(8.dp),
+                Image(painterResource(R.drawable.ic_nowplaying_more), "更多",
+                    Modifier.size(28.dp).clickable { /* 播放列表面板更多：暂无独立菜单 */ },
                     colorFilter = ColorFilter.tint(Color.White))
             }
             Spacer(Modifier.height(18.dp))

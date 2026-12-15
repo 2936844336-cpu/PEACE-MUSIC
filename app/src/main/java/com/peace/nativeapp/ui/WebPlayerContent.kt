@@ -237,7 +237,7 @@ fun WebPlayerContent(
                                         }
                                         FavStar(isFav) { com.peace.nativeapp.data.FavBridge.toggle(song) }
                                         Spacer(Modifier.width(8.dp))
-                                        CircleIcon(R.drawable.ic_more_dots, "更多") { showMenu = true }
+                                        CircleIcon(R.drawable.ic_nowplaying_more, "更多") { showMenu = true }
                                     }
                                     Box(Modifier.weight(1f, fill = true).fillMaxWidth()) {
                                         LyricsView(
@@ -567,27 +567,25 @@ private fun MetaRow(song: Song, coverModel: String?, isFav: Boolean, onFav: () -
         Spacer(Modifier.width(12.dp))
         FavStar(isFav, onFav)
         Spacer(Modifier.width(12.dp))
-        CircleIcon(R.drawable.ic_more_dots, "更多", onMore)
+        CircleIcon(R.drawable.ic_nowplaying_more, "更多", onMore)
     }
 }
 
 @Composable
 private fun FavStar(on: Boolean, onClick: () -> Unit) {
     val haptic = rememberHaptic()
-    // 与三点菜单同款同尺寸圆钮(34dp)：圆圈不变，星形图标放大(减小内边距)，收藏实星/未收藏空心星
-    Image(painterResource(if (on) R.drawable.ic_star else R.drawable.ic_star_outline), "收藏",
-        Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(0.14f))
-            .clickable { haptic(); onClick() }.padding(4.dp),
+    // 完全对齐 SP：直接用图标自带圆底的 drawable，28dp，不另画圆底/不放大
+    Image(painterResource(if (on) R.drawable.ic_nowplaying_favorited else R.drawable.ic_nowplaying_favorite), "收藏",
+        Modifier.size(28.dp).clickable { haptic(); onClick() },
         colorFilter = ColorFilter.tint(Color.White))
 }
 
 @Composable
 private fun CircleIcon(res: Int, desc: String, onClick: () -> Unit) {
     val tick = rememberTick()
-    // 与收藏星完全同构：34dp 圆底 + 10dp 内边距纯图标，两个圆钮绝对一样大
+    // 完全对齐 SP：三点图标自带圆底，28dp，与收藏星同源同尺寸
     Image(painterResource(res), desc,
-        Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(0.14f))
-            .clickable { tick(); onClick() }.padding(8.dp),
+        Modifier.size(28.dp).clickable { tick(); onClick() },
         colorFilter = ColorFilter.tint(Color.White))
 }
 
@@ -779,7 +777,7 @@ private fun SharedTransitionScope.MetaRowShared(
         Spacer(Modifier.width(12.dp))
         FavStar(isFav, onFav)
         Spacer(Modifier.width(12.dp))
-        CircleIcon(R.drawable.ic_more_dots, "更多", onMore)
+        CircleIcon(R.drawable.ic_nowplaying_more, "更多", onMore)
     }
 }
 
