@@ -25,9 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -236,44 +234,53 @@ private fun Cover(song: Song, dpSize: androidx.compose.ui.unit.Dp, radius: andro
 @Composable
 private fun VipCard(song: Song, onPlay: (Song) -> Unit) {
     val coverModel = song.cover.takeIf { it.isNotEmpty() }?.let { ApiClient.imageUrl(it) }
-    // 对齐 SP：专辑图清晰铺满整卡，只在底部文字区做毛玻璃（模糊封面透色 + 淡雾 + 渐变淡入，无硬边）
-    Box(Modifier.width(240.dp).height(330.dp).clip(RoundedCornerShape(14.dp))
+    // 完全对齐 SP RecommendCardItem：清晰封面铺满整卡 + 底部预烘焙渐进模糊条带(顶部羽化无缝) + 平滑暗化 scrim
+    val strip = com.peace.nativeapp.effects.rememberVipBlurStrip(coverModel)
+    Box(Modifier.width(240.dp).height(310.dp).clip(RoundedCornerShape(14.dp))
         .clickable { onPlay(song) }.spPressScale()) {
-        // 清晰封面铺满整卡（上半保持清晰）
+        // 1) 清晰封面铺满整卡（图片完整显示，不裁切不缩放模糊）
         AsyncImage(
-            model = coverModel, contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
+            model = coverModel, contentDescription = null, modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
         )
-        // 底部毛玻璃文字区：同图放大模糊透色，顶部用透明渐变淡入，和上方清晰图自然过渡
-        Box(Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)) {
-            AsyncImage(
-                model = coverModel, contentDescription = null,
-                modifier = Modifier.fillMaxSize().scale(1.25f).blur(12.dp),
-                contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
+        // 2) 底部渐进模糊条带（预烘焙 bitmap，顶端 DST_IN 羽化，与上方清晰图无缝衔接）
+        if (strip != null) {
+            com.peace.nativeapp.effects.VipBlurStrip(
+                strip = strip,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .fillMaxHeight(com.peace.nativeapp.effects.RecommendCardBlurBaker.STRIP_TOP_FRACTION.let { 1f - it })
             )
-            // 淡雾 + 渐变淡入（顶透明→底渐深），既磨砂又与上方清晰图无缝衔接、白字清晰
-            Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(
-                    Color.Transparent, Color(0x2A000000), Color(0xB3000000)))))
-            Box(Modifier.fillMaxSize().background(Color.White.copy(0.06f)))
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
-            // 专辑名与歌名相同时显示"单曲"，避免重复（网易云榜单很多单曲专辑名=歌名）
+        }
+        // 3) 32 段 smoothStep 平滑暗化（底部 50% 压暗，白字清晰且保留原图色调）
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors = spScrimColors)))
+        // 4) 文字直接浮在图上
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()
+            .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
             val subLine = when {
                 song.album.isBlank() -> "精选推荐"
                 song.album.equals(song.name, true) -> "单曲"
                 else -> song.album
             }
-            Text(subLine, color = Color.White.copy(0.72f), fontSize = 12.sp, maxLines = 1,
+            Text(subLine, color = Color.White.copy(0.55f), fontSize = 12.sp, maxLines = 1,
                 modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
             Spacer(Modifier.height(3.dp))
-            Text(song.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            Text(song.name, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                 modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
             Spacer(Modifier.height(3.dp))
-            Text(song.artistText, color = Color.White.copy(0.82f), fontSize = 14.sp, maxLines = 1,
+            Text(song.artistText, color = Color.White.copy(0.72f), fontSize = 13.sp, maxLines = 1,
                 modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
-            }
         }
+    }
+}
+
+/** SP 同款平滑暗化 scrim：上半透明、下半 smoothStep 压暗（对齐 Home.kt 的 32 段渐变，从 50% 高度开始） */
+private val spScrimColors: List<Color> = List(65) { i ->
+    val p = i / 64f
+    if (p < 0.5f) Color.Transparent
+    else {
+        val t = ((p - 0.5f) / 0.75f).coerceIn(0f, 1f)
+        val mask = t * t * (3f - 2f * t)
+        Color.Black.copy(alpha = 0.5f * mask)
     }
 }
 
