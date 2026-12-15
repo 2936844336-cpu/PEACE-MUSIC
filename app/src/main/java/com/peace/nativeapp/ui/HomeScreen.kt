@@ -92,6 +92,7 @@ fun HomeScreen(
     onShare: (Song) -> Unit = {},
     onMore: () -> Unit = {},
     currentKey: String = "",
+    currentSong: Song? = null,
     isPlaying: Boolean = false,
     loggedIn: Boolean = true,
     fmPlayingStation: Int = -1,
@@ -160,7 +161,7 @@ fun HomeScreen(
 
             // ===== 2. 私人电台：旋转唱片转盘 + 玻璃叠层 + 滑动切歌（对齐 SP）=====
             item { SectionHead("私人电台", onOpenRadio, "私人电台", fmPool) }
-            item { FmTurntableRail(fmPool, charts, hot, favorites, onPlayList, currentKey, isPlaying, onTogglePlay, fmPlayingStation, onSelectStation) }
+            item { FmTurntableRail(fmPool, charts, hot, favorites, onPlayList, currentKey, currentSong, isPlaying, onTogglePlay, fmPlayingStation, onSelectStation, onOpenRadio) }
 
             // ===== 3. 每日推荐：分页竖列表（每页4首，左右滑动切换，对齐 SP）=====
             if (daily.isNotEmpty()) {
@@ -190,16 +191,23 @@ fun HomeScreen(
                 }
             }
 
-            // ===== 6. 新歌精选：竖列表 =====
+            // ===== 6. 新歌精选：方块专辑横滑（图一样式）=====
             if (newSongList.isNotEmpty()) {
                 item { SectionHead("新歌精选", onOpenSection, "新歌精选", newSongList) }
-                itemsIndexed(newSongList.take(8)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
+                item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        itemsIndexed(newSongList.take(12)) { _, song ->
+                            AlbumReleaseCard(song, onPlay, currentKey, isPlaying)
+                        }
+                    }
+                }
             }
 
-            // ===== 7. 本周新发行：竖列表 =====
+            // ===== 7. 本周新发行：可左右滑动分页列表（同每日推荐）=====
             if (newAlbumList.isNotEmpty()) {
                 item { SectionHead("本周新发行", onOpenSection, "本周新发行", newAlbumList) }
-                itemsIndexed(newAlbumList.take(6)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
+                item { DailyPagedList(newAlbumList, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
             }
 
             // ===== 8. 排行榜：纯色渐变方块横滑 =====
@@ -318,8 +326,9 @@ private val spScrimColors: List<Color> = List(65) { i ->
 private fun FmTurntableRail(
     fmPool: List<Song>, charts: List<HomeChart>, hot: List<Song>, favorites: List<Song>,
     onPlayList: (List<Song>, Song) -> Unit,
-    currentKey: String, isPlaying: Boolean, onTogglePlay: () -> Unit,
-    playingStation: Int, onSelectStation: (Int) -> Unit
+    currentKey: String, currentSong: Song?, isPlaying: Boolean, onTogglePlay: () -> Unit,
+    playingStation: Int, onSelectStation: (Int) -> Unit,
+    onOpenRadio: (String, List<Song>) -> Unit
 ) {
     val stations = listOf(
         Triple("私人电台", fmPool.ifEmpty { hot }, "♡"),
@@ -352,9 +361,11 @@ private fun FmTurntableRail(
             val (name, pool, icon) = stations[page]
             // 只有被点播放的那个电台显示播放态，其余电台保持暂停
             val pageIsPlaying = isPlaying && playingStation == page
-            // 播放中的电台显示正在播的那首，否则显示代表歌
+            // 播放中的电台显示当前正在播放的歌（任何来源：电台/推荐/搜索/本地都算）；
+            // 否则显示该电台代表歌。
             val song = if (pageIsPlaying) {
-                pool.firstOrNull { it.key == currentKey } ?: pool.getOrNull(page % pool.size.coerceAtLeast(1))
+                currentSong ?: pool.firstOrNull { it.key == currentKey }
+                ?: pool.getOrNull(page % pool.size.coerceAtLeast(1))
             } else pool.getOrNull(page % pool.size.coerceAtLeast(1))
             Box(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(18.dp))
                 .background(Brush.linearGradient(listOf(
@@ -362,7 +373,8 @@ private fun FmTurntableRail(
                     listOf(Color(0xFF2A4050), Color(0xFF1C2832)),
                     listOf(Color(0xFF4A4030), Color(0xFF2C261C))
                 )[page % 3]))
-                .clickable { if (song != null) { onSelectStation(page); onPlayList(pool, song) } }) {
+                // 卡片主体点击 → 打开该电台的歌曲列表二级页
+                .clickable { onOpenRadio(name, pool) }) {
                 // 旋转唱片（右侧露出一半）：播放中持续旋转，组合期读 spin 保证逐帧订阅
                 val rotation = if (pageIsPlaying) spin else 0f
                 Box(Modifier.size(180.dp).align(Alignment.CenterEnd).offset(x = 40.dp)
@@ -651,6 +663,28 @@ private fun StoryCard(song: Song, index: Int, onPlay: (Song) -> Unit) {
             Spacer(Modifier.weight(1f))
             Text("♥ 推荐", color = Color(0xFF888890), fontSize = 12.sp)
         }
+    }
+}
+
+/** 新歌精选方块专辑卡：正方形封面 + 歌名(粗) + 歌手，点击播放 */
+@Composable
+private fun AlbumReleaseCard(song: Song, onPlay: (Song) -> Unit, currentKey: String, isPlaying: Boolean) {
+    Column(Modifier.width(156.dp).clickable { onPlay(song) }.spPressScale()) {
+        Box(Modifier.size(156.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF2A2A30))) {
+            AsyncImage(
+                model = song.cover.takeIf { it.isNotEmpty() }?.let { ApiClient.imageUrl(it) },
+                contentDescription = null, modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
+            )
+            if (isPlaying && song.key == currentKey) {
+                com.peace.nativeapp.ui.PlayingBadge(true, Modifier.align(Alignment.BottomEnd).padding(6.dp))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(song.name, color = appFg(), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+        Text(song.artistText, color = appSub(), fontSize = 12.sp, maxLines = 1,
+            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
     }
 }
 

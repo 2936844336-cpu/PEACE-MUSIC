@@ -337,7 +337,7 @@ fun BottomNavigator(
                                 painter = painterResource(item.iconResId),
                                 contentDescription = item.label,
                                 tint = tint,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(30.dp)
                             )
                             Text(
                                 item.label,
@@ -441,7 +441,7 @@ fun CompactBottomNavigation(
                         painter = painterResource(item.iconResId),
                         contentDescription = item.label,
                         tint = if (index == currentIndex) accentColor else contentColor,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(30.dp)
                     )
                 }
             }

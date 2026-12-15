@@ -232,8 +232,9 @@ fun PlayerChrome(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = lerp(0f, 54f, cp).dp)
-                        .height(lerp(56f, 46f, cp).dp)
+                        // 展开态也留左右边距：对齐 SP/Apple Music，mini 明显比 dock 窄
+                        .padding(horizontal = lerp(20f, 54f, cp).dp)
+                        .height(lerp(56f, 54f, cp).dp)
                         .onGloballyPositioned { c ->
                             val p = c.positionInWindow()
                             miniBounds = Rect(p.x, p.y, p.x + c.size.width, p.y + c.size.height)
@@ -277,7 +278,7 @@ fun PlayerChrome(
                 selectedIndex = { selected },
                 onCompactSelected = { idx -> chromeState.setCollapsed(false); onTab(idx) },
                 expandedNavigationBounds = { navBounds },
-                compactButtonSize = 46.dp,
+                compactButtonSize = 54.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -314,7 +315,7 @@ private fun CompactMiniCapsule(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .height(54.dp)
             .pointerInput(sheet, onOpen) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { _, dy -> if (dy < 0f) sheet?.dragBy(-dy / 1400f) },
@@ -417,7 +418,7 @@ private fun GlassMiniBar(
             .clickable { tick(); if (song != null) onOpen() else onEmpty() }
     ) {
         Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            val coverS = lerp(40f, 38f, foldP).dp
+            val coverS = lerp(36f, 34f, foldP).dp
             if (song != null && song.cover.isNotEmpty()) {
                 AsyncImage(model = ApiClient.imageUrl(song.cover), contentDescription = "封面",
                     modifier = Modifier.size(coverS).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop,
@@ -437,11 +438,11 @@ private fun GlassMiniBar(
                 Text(song?.artistText ?: "PEACE MUSIC", color = subC, fontSize = 11.sp, maxLines = 1)
             }
             Image(painterResource(if (playing) R.drawable.ic_apple_mp_pause else R.drawable.ic_apple_mp_play),
-                "播放", Modifier.size(lerp(40f, 30f, foldP).dp).clickable { haptic(); if (song != null) onTogglePlay() else onEmpty() },
+                "播放", Modifier.size(lerp(32f, 28f, foldP).dp).clickable { haptic(); if (song != null) onTogglePlay() else onEmpty() },
                 colorFilter = ColorFilter.tint(textC))
             // 下一首：折叠时收起（宽度+alpha 渐变到 0）
             Image(painterResource(R.drawable.ic_apple_mp_next), "下一首",
-                Modifier.size(26.dp).graphicsLayer {
+                Modifier.size(22.dp).graphicsLayer {
                     alpha = 1f - foldP
                     scaleX = 1f - foldP; scaleY = 1f - foldP
                 }.clickable { haptic(); onNext() }, colorFilter = ColorFilter.tint(textC))

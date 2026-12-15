@@ -303,10 +303,12 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     },
                     onMore = { com.peace.nativeapp.ui.Haptics.click(appCtx); showMore = true },
                     currentKey = currentSong?.key ?: "",
+                    currentSong = currentSong,
                     isPlaying = playing,
                     loggedIn = loggedIn,
                     fmPlayingStation = fmPlayingStation,
-                    onSelectStation = { vm.setFmPlayingStation(it) }
+                    onSelectStation = { vm.setFmPlayingStation(it) },
+                    onOpenRadio = { name, songs -> vm.openDetail(name, "私人电台", songs) }
                 )
             }
             } // AnimatedContent
