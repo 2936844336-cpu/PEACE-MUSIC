@@ -574,10 +574,10 @@ private fun MetaRow(song: Song, coverModel: String?, isFav: Boolean, onFav: () -
 @Composable
 private fun FavStar(on: Boolean, onClick: () -> Unit) {
     val haptic = rememberHaptic()
-    // 与三点菜单同款同尺寸小圆钮：统一圆底 34dp + 纯星图标，收藏实星/未收藏空心星
+    // 与三点菜单同款同尺寸圆钮(34dp)：圆圈不变，星形图标放大(减小内边距)，收藏实星/未收藏空心星
     Image(painterResource(if (on) R.drawable.ic_star else R.drawable.ic_star_outline), "收藏",
         Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(0.14f))
-            .clickable { haptic(); onClick() }.padding(8.dp),
+            .clickable { haptic(); onClick() }.padding(4.dp),
         colorFilter = ColorFilter.tint(Color.White))
 }
 

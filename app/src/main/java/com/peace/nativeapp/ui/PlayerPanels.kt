@@ -284,7 +284,7 @@ fun HistoryPanel(
                 }
                     Image(painterResource(if (isFav) R.drawable.ic_star else R.drawable.ic_star_outline), "收藏",
                         Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(0.14f))
-                            .clickable { com.peace.nativeapp.data.FavBridge.toggle(song) }.padding(8.dp),
+                            .clickable { com.peace.nativeapp.data.FavBridge.toggle(song) }.padding(4.dp),
                         colorFilter = ColorFilter.tint(Color.White))
                 Spacer(Modifier.width(10.dp))
                 Image(painterResource(R.drawable.ic_more_dots), "更多",
