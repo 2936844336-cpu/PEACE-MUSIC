@@ -574,21 +574,20 @@ private fun MetaRow(song: Song, coverModel: String?, isFav: Boolean, onFav: () -
 @Composable
 private fun FavStar(on: Boolean, onClick: () -> Unit) {
     val haptic = rememberHaptic()
-    val scale by animateFloatAsState(if (on) 1.15f else 1f, label = "star")
-    // 直接用 SP 播放页同款图标（自带半透明圆形底）：已收藏实心星 / 未收藏空心星
-    Image(painterResource(if (on) R.drawable.ic_nowplaying_favorited else R.drawable.ic_nowplaying_favorite), "收藏",
-        Modifier.size(40.dp).clickable { haptic(); onClick() }
-            .graphicsLayer { scaleX = scale; scaleY = scale },
+    // 与三点菜单同款同尺寸小圆钮：统一圆底 34dp + 纯星图标，收藏实星/未收藏空心星
+    Image(painterResource(if (on) R.drawable.ic_star else R.drawable.ic_star_outline), "收藏",
+        Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(0.14f))
+            .clickable { haptic(); onClick() }.padding(8.dp),
         colorFilter = ColorFilter.tint(Color.White))
 }
 
 @Composable
 private fun CircleIcon(res: Int, desc: String, onClick: () -> Unit) {
     val tick = rememberTick()
-    // 播放页三点保持横排，圆底尺寸与收藏星(40dp)一致
+    // 与收藏星完全同构：34dp 圆底 + 10dp 内边距纯图标，两个圆钮绝对一样大
     Image(painterResource(res), desc,
-        Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(0.12f))
-            .clickable { tick(); onClick() }.padding(10.dp),
+        Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(0.14f))
+            .clickable { tick(); onClick() }.padding(8.dp),
         colorFilter = ColorFilter.tint(Color.White))
 }
 

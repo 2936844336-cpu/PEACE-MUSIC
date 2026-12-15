@@ -236,38 +236,37 @@ private fun Cover(song: Song, dpSize: androidx.compose.ui.unit.Dp, radius: andro
 @Composable
 private fun VipCard(song: Song, onPlay: (Song) -> Unit) {
     val coverModel = song.cover.takeIf { it.isNotEmpty() }?.let { ApiClient.imageUrl(it) }
-    // 封面铺满整卡；底部叠毛玻璃透色文字区（固定毛玻璃+白字，不做深浅色适配）
+    // 对齐 SP：专辑图放大铺满整卡，整张图直接做很透的毛玻璃（模糊+淡雾+底部柔和暗化），
+    // 文字直接浮在图上，不再单独切出一条模糊带。
     Box(Modifier.width(240.dp).height(330.dp).clip(RoundedCornerShape(14.dp))
         .clickable { onPlay(song) }.spPressScale()) {
+        // 铺满的封面 + 轻微全图模糊（很透，仍能看清画面）
         AsyncImage(
-            model = coverModel, contentDescription = null, modifier = Modifier.fillMaxSize(),
+            model = coverModel, contentDescription = null,
+            modifier = Modifier.fillMaxSize().scale(1.12f).blur(2.5.dp),
             contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
         )
-        // 底部毛玻璃：同一张封面放大+模糊透出色彩，叠半透明暗化层保证白字清晰
-        Box(Modifier.fillMaxWidth().height(112.dp).align(Alignment.BottomCenter).clip(RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))) {
-            AsyncImage(
-                model = coverModel, contentDescription = null,
-                modifier = Modifier.fillMaxSize().scale(1.4f).blur(14.dp),
-                contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
-            )
-            Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0x33000000), Color(0x99000000)))))
-            Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 14.dp)) {
-                // 专辑名与歌名相同时显示"单曲"，避免重复（网易云榜单很多单曲专辑名=歌名）
-                val subLine = when {
-                    song.album.isBlank() -> "精选推荐"
-                    song.album.equals(song.name, true) -> "单曲"
-                    else -> song.album
-                }
-                Text(subLine, color = Color.White.copy(0.72f), fontSize = 12.sp, maxLines = 1,
-                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
-                Spacer(Modifier.height(3.dp))
-                Text(song.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
-                Spacer(Modifier.height(3.dp))
-                Text(song.artistText, color = Color.White.copy(0.82f), fontSize = 14.sp, maxLines = 1,
-                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+        // 很淡的白色雾面 = 磨砂玻璃质感（SP 那种透亮发灰的效果）
+        Box(Modifier.fillMaxSize().background(Color.White.copy(0.08f)))
+        // 底部柔和暗化渐变：只压底部让白字清晰，上半保持透亮
+        Box(Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color.Transparent, Color(0x00000000), Color(0xAA000000)))))
+        // 文字直接浮在整个图上
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
+            // 专辑名与歌名相同时显示"单曲"，避免重复（网易云榜单很多单曲专辑名=歌名）
+            val subLine = when {
+                song.album.isBlank() -> "精选推荐"
+                song.album.equals(song.name, true) -> "单曲"
+                else -> song.album
             }
+            Text(subLine, color = Color.White.copy(0.72f), fontSize = 12.sp, maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+            Spacer(Modifier.height(3.dp))
+            Text(song.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+            Spacer(Modifier.height(3.dp))
+            Text(song.artistText, color = Color.White.copy(0.82f), fontSize = 14.sp, maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
         }
     }
 }
