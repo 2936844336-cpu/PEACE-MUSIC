@@ -76,6 +76,10 @@ class MainActivity : ComponentActivity() {
         }
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        // 关闭系统给手势导航条自动加的对比度遮罩，让播放页取色背景真正铺满到底部小白条
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         setContent {
             com.peace.nativeapp.theme.PeaceTheme {
                 var showOnboard by androidx.compose.runtime.remember {

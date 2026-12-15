@@ -499,7 +499,7 @@ private fun GrowingPlayerPanel(
         {
             vibrancy()
             blur(4f.dp.toPx() * (1f - panelP))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) lens(8f.dp.toPx(), 16f.dp.toPx())
+            // 移除 lens：全屏展开后边缘折射会在顶部产生一条亮线；取色背景无需镜片折射
         }
     }
 
@@ -537,7 +537,13 @@ private fun GrowingPlayerPanel(
                     backdrop = backdrop, shape = { RoundedCornerShape(panelRadius) },
                     effects = effects, highlight = { null }, shadow = glassShadow, onDrawSurface = surfaceDraw
                 )
-                .then(Modifier.ios27GlassEdge(shape = { RoundedCornerShape(panelRadius) }, drawSurfaceShading = true))
+                .then(Modifier.ios27GlassEdge(
+                    shape = { RoundedCornerShape(panelRadius) },
+                    // 全屏展开(panelP→1)时禁用玻璃边缘高光/内阴影，避免顶部出现一条随取色变亮的细线；
+                    // 收起为 mini 条时保留边缘描边。阈值 0.92 保证展开动画末段即消失。
+                    enabled = { panelP < 0.92f },
+                    drawSurfaceShading = true
+                ))
                 .clip(RoundedCornerShape(panelRadius))
         ) {
             Box(Modifier.fillMaxSize().graphicsLayer {
