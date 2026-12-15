@@ -51,6 +51,13 @@ object ApiClient {
         sp?.edit()?.putString(ckey(path), text)?.apply()
     }
 
+    /** 清除所有网络缓存（保留 token/设置等），供设置页「清理缓存」调用 */
+    fun clearCache() {
+        val editor = sp?.edit() ?: return
+        sp?.all?.keys?.filter { it.startsWith("cache_") }?.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
     var token: String = ""
         set(value) { field = value; sp?.edit()?.putString("token", value)?.apply() }
 

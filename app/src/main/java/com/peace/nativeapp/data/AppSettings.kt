@@ -171,6 +171,16 @@ object AppSettings {
         get() = get("sleep_after_song", false)
         set(v) = put("sleep_after_song", v)
 
+    // 允许与其他应用同时播放：默认关闭（独占音频焦点，其他音乐App播时本App暂停）
+    var allowMultiAudio: Boolean
+        get() = get("allow_multi_audio", false)
+        set(v) = put("allow_multi_audio", v)
+
+    // 锁屏歌词（MediaSession metadata 方案：把当前歌词行写进 title，系统锁屏/灵动岛显示）
+    var lockScreenLyric: Boolean
+        get() = get("lock_screen_lyric", false)
+        set(v) = put("lock_screen_lyric", v)
+
     private fun getInt(key: String, def: Int) = sp?.getInt(key, def) ?: def
     private fun putInt(key: String, value: Int) { sp?.edit()?.putInt(key, value)?.apply() }
     private fun getFloat(key: String, def: Float) = sp?.getFloat(key, def) ?: def

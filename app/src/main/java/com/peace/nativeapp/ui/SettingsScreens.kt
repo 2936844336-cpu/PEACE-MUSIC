@@ -143,6 +143,8 @@ fun SettingsScreen(
     var autoPlay by remember { mutableStateOf(AppSettings.autoPlay) }
     var smartEq by remember { mutableStateOf(AppSettings.smartEq) }
     var forceCloudRomaji by remember { mutableStateOf(AppSettings.forceCloudRomaji) }
+    var allowMultiAudio by remember { mutableStateOf(AppSettings.allowMultiAudio) }
+    var lockScreenLyric by remember { mutableStateOf(AppSettings.lockScreenLyric) }
     var haptics by remember { mutableStateOf(AppSettings.haptics) }
     var themeMode by remember { mutableStateOf(AppSettings.themeMode) }
     var adminNotice by remember { mutableStateOf(false) }
@@ -245,6 +247,14 @@ fun SettingsScreen(
                 }
                 ToggleRow("点击振动反馈", "按钮与卡片点击的轻振动", haptics, fg, fg2) {
                     haptics = !haptics; AppSettings.haptics = haptics
+                }
+                ToggleRow("允许与其他应用同时播放", "关=其他音乐App播放时本App暂停（推荐）", allowMultiAudio, fg, fg2) {
+                    allowMultiAudio = !allowMultiAudio; AppSettings.allowMultiAudio = allowMultiAudio
+                    com.peace.nativeapp.player.PlayerController.refreshAudioFocus()
+                }
+                ToggleRow("锁屏歌词", "在锁屏/通知栏显示当前歌词行", lockScreenLyric, fg, fg2) {
+                    lockScreenLyric = !lockScreenLyric; AppSettings.lockScreenLyric = lockScreenLyric
+                    com.peace.nativeapp.player.PlayerController.refreshLockScreenLyric(lockScreenLyric)
                 }
             }
 

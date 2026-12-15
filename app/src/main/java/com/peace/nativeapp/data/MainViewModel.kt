@@ -94,6 +94,8 @@ class MainViewModel : ViewModel() {
             val allowLocal = !forceCloud || data.roma.isBlank()
             val parsed = com.peace.nativeapp.data.LyricParser.parse(raw, data.tlyric, data.roma, allowLocalRomaji = allowLocal)
             _lyrics.value = parsed
+            // 同步给播放控制器，供锁屏歌词按播放进度推送当前行
+            com.peace.nativeapp.player.PlayerController.setLockLyricData(parsed, song)
         }
     }
 

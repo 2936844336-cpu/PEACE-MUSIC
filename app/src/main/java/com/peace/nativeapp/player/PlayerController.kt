@@ -72,6 +72,45 @@ object PlayerController {
     private val handler = Handler(Looper.getMainLooper())
     private var polling = false
 
+    // 锁屏歌词：歌词行数据 + 当前歌曲元信息，由 MainViewModel 在歌词加载后注入
+    private var lockLyrics: List<com.peace.nativeapp.data.LyricLine> = emptyList()
+    private var lockTitle = ""; private var lockArtist = ""; private var lockCover = ""
+    private var lastLockLine: String? = null
+    fun setLockLyricData(lyrics: List<com.peace.nativeapp.data.LyricLine>, song: com.peace.nativeapp.data.Song) {
+        lockLyrics = lyrics
+        lockTitle = song.name; lockArtist = song.artistText; lockCover = song.cover
+        lastLockLine = null
+    }
+
+    /** 当前播放位置对应的歌词行文本 */
+    private fun currentLyricLine(posMs: Long): String {
+        if (lockLyrics.isEmpty()) return ""
+        var line = ""
+        for (l in lockLyrics) {
+            if (posMs >= l.startMs) line = l.text else break
+        }
+        return line
+    }
+
+    /** 推一行歌词给播放服务写进 MediaSession metadata（锁屏/灵动岛显示） */
+    private fun pushLockLyric(line: String) {
+        val ctx = appCtx ?: return
+        val intent = android.content.Intent(ctx, PlaybackService::class.java).apply {
+            action = PlaybackService.ACTION_LYRIC
+            putExtra(PlaybackService.EXTRA_LYRIC_LINE, line)
+            putExtra(PlaybackService.EXTRA_TITLE, lockTitle)
+            putExtra(PlaybackService.EXTRA_ARTIST, lockArtist)
+            putExtra(PlaybackService.EXTRA_COVER, lockCover)
+        }
+        ctx.startService(intent)
+    }
+
+    /** 设置页切换锁屏歌词开关：开启立即推当前行，关闭则发空行恢复歌名 */
+    fun refreshLockScreenLyric(enabled: Boolean) {
+        if (!enabled) { lastLockLine = null; pushLockLyric(""); return }
+        pushLockLyric(currentLyricLine(currentPositionMs()))
+    }
+
     fun init(context: Context) {
         appCtx = context.applicationContext
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
@@ -114,6 +153,11 @@ object PlayerController {
                     _position.value = c.currentPosition.coerceAtLeast(0)
                     _duration.value = if (c.duration > 0) c.duration else 0L
                     _playing.value = c.isPlaying
+                    // 锁屏歌词：歌词行变化时推送给服务写进 MediaSession（系统锁屏/灵动岛读取显示）
+                    if (com.peace.nativeapp.data.AppSettings.lockScreenLyric) {
+                        val line = currentLyricLine(_position.value)
+                        if (line != lastLockLine) { lastLockLine = line; pushLockLyric(line) }
+                    }
                 }
                 handler.postDelayed(this, 200)
             }
@@ -337,6 +381,15 @@ object PlayerController {
         val intent = android.content.Intent(ctx, PlaybackService::class.java).apply {
             action = PlaybackService.ACTION_EQ
             putExtra(PlaybackService.EXTRA_PRESET, preset)
+        }
+        ctx.startService(intent)
+    }
+
+    /** 切换「允许与其他应用同时播放」后，通知播放服务刷新音频焦点策略 */
+    fun refreshAudioFocus() {
+        val ctx = appCtx ?: return
+        val intent = android.content.Intent(ctx, PlaybackService::class.java).apply {
+            action = PlaybackService.ACTION_AUDIO_FOCUS
         }
         ctx.startService(intent)
     }

@@ -55,10 +55,11 @@ fun List<LyricLine>.toSyncedLyrics(
             // 副行走 translation 通道。库的 translation 支持 \r\n|\r|\n 分行渲染
             // （prepareLine 里对 translation 做 split），所以译文/罗马音各占一行。
             // 行1译文、行2罗马音（对齐 SP/倾听：译文在上、罗马音在下）。
-            // 开关：翻译开→译文+罗马音两行；翻译关→只罗马音一行。
+            // 两个开关独立控制：翻译开关→译文行、发音开关→罗马音行，互不影响，
+            // 都能单独关闭（对齐 SP 的「显示翻译」「显示音译/罗马音」两个设置项）。
             val parts = mutableListOf<String>()
             if (showTranslation && line.translation.isNotBlank()) parts.add(line.translation)
-            if (line.phonetic.isNotBlank()) parts.add("♪ " + line.phonetic)
+            if (showPhonetic && line.phonetic.isNotBlank()) parts.add(line.phonetic)
             val sub = parts.joinToString("\n").ifEmpty { null }
             KaraokeLine.MainKaraokeLine(
                 syllables = syllables,

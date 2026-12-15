@@ -309,7 +309,18 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     }
                 },
                 onBackgroundSettings = { showBackgroundGuide = true },
-                onDefaultQualityApplied = { vm.applyDefaultQualityNow() }
+                onDefaultQualityApplied = { vm.applyDefaultQualityNow() },
+                onClearCache = {
+                    com.peace.nativeapp.data.LyricCache.clearAll()
+                    ApiClient.clearCache()
+                    try {
+                        coil.ImageLoader(appCtx).let { il ->
+                            il.memoryCache?.clear()
+                            il.diskCache?.clear()
+                        }
+                    } catch (_: Exception) {}
+                    android.widget.Toast.makeText(appCtx, "缓存已清理", android.widget.Toast.LENGTH_SHORT).show()
+                }
             )
         }
         if (showAccount) {

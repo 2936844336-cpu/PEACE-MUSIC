@@ -31,6 +31,9 @@ class PlaybackService : MediaSessionService() {
         player = ExoPlayer.Builder(this).build().apply {
             playWhenReady = false
             repeatMode = Player.REPEAT_MODE_ALL
+            // 音频焦点：默认独占（其他音乐App播放时本App自动暂停），
+            // 用户可在设置开启「允许与其他应用同时播放」改为不请求焦点。
+            applyAudioFocus(this)
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     // 机型保活：小米/MIUI 等后台会冻结 CPU，持有部分 WakeLock 保证播放不中断
@@ -88,6 +91,18 @@ class PlaybackService : MediaSessionService() {
                 player?.let { EqEngine.attach(it.audioSessionId) }
                 EqEngine.apply(preset)
             }
+            ACTION_AUDIO_FOCUS -> {
+                // 设置切换「允许与其他应用同时播放」后，动态刷新音频焦点策略
+                player?.let { applyAudioFocus(it) }
+            }
+            ACTION_LYRIC -> {
+                // 锁屏歌词：把当前歌词行写进 MediaItem 的 title，系统锁屏/通知栏/灵动岛读取显示
+                val line = intent.getStringExtra(EXTRA_LYRIC_LINE) ?: ""
+                val origTitle = intent.getStringExtra(EXTRA_TITLE) ?: ""
+                val origArtist = intent.getStringExtra(EXTRA_ARTIST) ?: ""
+                val cover = intent.getStringExtra(EXTRA_COVER) ?: ""
+                player?.let { updateLockScreenLyric(it, line, origTitle, origArtist, cover) }
+            }
         }
         return START_STICKY
     }
@@ -102,6 +117,50 @@ class PlaybackService : MediaSessionService() {
     }
     private fun releaseWakeLock() {
         try { wakeLock?.takeIf { it.isHeld }?.release() } catch (e: Exception) {}
+    }
+
+    /**
+     * 锁屏歌词：动态改写当前 MediaItem 的 metadata.title 为歌词行。
+     * 用 replaceMediaItem 保留 URI 与播放位置，系统锁屏/通知栏/灵动岛读 MediaSession metadata 时会显示歌词。
+     * line 为空 → 恢复原始歌名。
+     */
+    private fun updateLockScreenLyric(p: ExoPlayer, line: String, origTitle: String, origArtist: String, cover: String) {
+        val idx = p.currentMediaItemIndex
+        val item = p.currentMediaItem ?: return
+        val pos = p.currentPosition
+        val wasPlaying = p.isPlaying
+        // 目标 title/artist（对齐 SP SessionLyricTitles：歌词行做标题，歌手-歌名做副标题）
+        val title = if (line.isNotBlank()) line else origTitle
+        val artist = if (line.isNotBlank() && origTitle.isNotBlank())
+            listOf(origArtist, origTitle).filter { it.isNotBlank() }.joinToString(" - ")
+        else origArtist
+        val newMeta = androidx.media3.common.MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(artist)
+            .setArtworkUri(if (cover.isNotBlank()) android.net.Uri.parse(cover) else item.mediaMetadata.artworkUri)
+            .build()
+        val newItem = item.buildUpon().setMediaMetadata(newMeta).build()
+        try {
+            p.replaceMediaItem(idx, newItem)
+            p.seekTo(pos)
+            if (wasPlaying) p.play()
+        } catch (e: Exception) {}
+    }
+
+    /**
+     * 应用音频焦点策略。
+     * allowMultiAudio=false（默认）：AUDIOFOCUS_GAIN 独占 —— 其他音乐App抢到焦点时本App自动暂停。
+     * allowMultiAudio=true：不处理音频焦点 —— 允许与其他App同时播放（混音）。
+     */
+    private fun applyAudioFocus(p: ExoPlayer) {
+        val allowMulti = com.peace.nativeapp.data.AppSettings.allowMultiAudio
+        val usage = android.media.AudioAttributes.USAGE_MEDIA
+        val contentType = android.media.AudioAttributes.CONTENT_TYPE_MUSIC
+        val attr = androidx.media3.common.AudioAttributes.Builder()
+            .setUsage(usage)
+            .setContentType(contentType)
+            .build()
+        p.setAudioAttributes(attr, !allowMulti) // handleAudioFocus = !allowMulti
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -123,6 +182,9 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_PLAY = "play"
         const val ACTION_STOP = "stop"
         const val ACTION_EQ = "eq"
+        const val ACTION_AUDIO_FOCUS = "audio_focus"
+        const val ACTION_LYRIC = "lyric"
+        const val EXTRA_LYRIC_LINE = "lyric_line"
         const val EXTRA_PRESET = "preset"
         const val EXTRA_URL = "url"
         const val EXTRA_TITLE = "title"
