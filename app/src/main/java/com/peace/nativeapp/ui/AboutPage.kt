@@ -56,8 +56,8 @@ fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onReplayGuide: () -> Unit =
     val ctx = LocalContext.current
     val version = remember {
         try {
-            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "15.9.1"
-        } catch (e: Exception) { "15.9.1" }
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "4.0.0 Next"
+        } catch (e: Exception) { "4.0.0 Next" }
     }
     Column(
         Modifier.fillMaxSize().background(aboutBg()).statusBarsPadding()

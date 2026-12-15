@@ -11,6 +11,8 @@
 
 [简体中文](README.md) · [English](README_EN.md) · [问题反馈](https://github.com/2936844336-cpu/PEACE-MUSIC/issues)
 
+**🚀 [官网](https://music.lnjzzyh.xyz/home)** · [GitHub Releases](https://github.com/2936844336-cpu/PEACE-MUSIC/releases) · [⬇️ 下载最新版本（4.0.0 Next）](https://github.com/2936844336-cpu/PEACE-MUSIC/releases/tag/v4.0.0-Next)
+
 </div>
 
 > ⚠️ **免责声明**：本项目为个人学习与技术研究性质的开源项目，**不内置、不存储、不分发任何音乐资源**，仅提供播放器界面与交互实现。音乐内容通过公开接口在线检索，请遵守当地法律法规，支持正版音乐。项目与任何音乐平台无官方关联。

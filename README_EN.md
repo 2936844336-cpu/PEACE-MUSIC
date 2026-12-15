@@ -11,6 +11,8 @@
 
 [简体中文](README.md) · [English](README_EN.md) · [Report an Issue](https://github.com/2936844336-cpu/PEACE-MUSIC/issues)
 
+**🚀 [Official Site](https://music.lnjzzyh.xyz/home)** · [GitHub Releases](https://github.com/2936844336-cpu/PEACE-MUSIC/releases) · [⬇️ Download Latest (4.0.0 Next)](https://github.com/2936844336-cpu/PEACE-MUSIC/releases/tag/v4.0.0-Next)
+
 </div>
 
 > ⚠️ **Disclaimer**: This project is a personal, non-commercial open-source project for learning and technical research. It **does not bundle, store, or distribute any music content** — it only implements the player UI and interactions. Music is retrieved online via public APIs. Please comply with local laws and support legitimate music services. This project is not officially affiliated with any music platform.
