@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
@@ -94,6 +95,7 @@ fun HomeScreen(
     val niche = recSections.getOrNull(1)?.entries?.ifEmpty { hot.drop(3) } ?: hot.drop(3)
     val newSongList = newSongs.ifEmpty { hot.drop(5) }
     val newAlbumList = newAlbums.ifEmpty { hot.drop(2) }
+    var fmPlayingStation by remember { mutableIntStateOf(-1) }
 
     LazyColumn(
         Modifier.fillMaxSize().background(bg).overScrollVertical(),
@@ -128,7 +130,7 @@ fun HomeScreen(
 
             // ===== 2. 私人电台：旋转唱片转盘 + 玻璃叠层 + 滑动切歌（对齐 SP）=====
             item { SectionHead("私人电台", onOpenRadio, "私人电台", fmPool) }
-            item { FmTurntableRail(fmPool, charts, hot, favorites, onPlayList, currentKey, isPlaying, onTogglePlay) }
+            item { FmTurntableRail(fmPool, charts, hot, favorites, onPlayList, currentKey, isPlaying, onTogglePlay, fmPlayingStation) { fmPlayingStation = it } }
 
             // ===== 3. 每日推荐：分页竖列表（每页4首，左右滑动切换，对齐 SP）=====
             if (daily.isNotEmpty()) {
@@ -256,7 +258,8 @@ private fun VipCard(song: Song, onPlay: (Song) -> Unit) {
 private fun FmTurntableRail(
     fmPool: List<Song>, charts: List<HomeChart>, hot: List<Song>, favorites: List<Song>,
     onPlayList: (List<Song>, Song) -> Unit,
-    currentKey: String, isPlaying: Boolean, onTogglePlay: () -> Unit
+    currentKey: String, isPlaying: Boolean, onTogglePlay: () -> Unit,
+    playingStation: Int, onSelectStation: (Int) -> Unit
 ) {
     val stations = listOf(
         Triple("私人电台", fmPool.ifEmpty { hot }, "♡"),
@@ -286,17 +289,19 @@ private fun FmTurntableRail(
             contentPadding = PaddingValues(horizontal = 20.dp)
         ) { page ->
             val (name, pool, icon) = stations[page]
-            // 每个电台页显示固定的代表歌（用 page 索引，稳定不随滑动跳变）
-            val song = pool.getOrNull(page % pool.size.coerceAtLeast(1))
-            // 用本页实际显示的歌判断播放状态：key 对上且 isPlaying 才转唱片/跳波形/显示暂停
-            val pageIsPlaying = isPlaying && song != null && song.key == currentKey
+            // 只有被点播放的那个电台显示播放态，其余电台保持暂停
+            val pageIsPlaying = isPlaying && playingStation == page
+            // 播放中的电台显示正在播的那首，否则显示代表歌
+            val song = if (pageIsPlaying) {
+                pool.firstOrNull { it.key == currentKey } ?: pool.getOrNull(page % pool.size.coerceAtLeast(1))
+            } else pool.getOrNull(page % pool.size.coerceAtLeast(1))
             Box(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(18.dp))
                 .background(Brush.linearGradient(listOf(
                     listOf(Color(0xFF4A3A48), Color(0xFF2A2028)),
                     listOf(Color(0xFF2A4050), Color(0xFF1C2832)),
                     listOf(Color(0xFF4A4030), Color(0xFF2C261C))
                 )[page % 3]))
-                .clickable { if (song != null) onPlayList(pool, song) }) {
+                .clickable { if (song != null) { onSelectStation(page); onPlayList(pool, song) } }) {
                 // 旋转唱片（右侧露出一半）：仅当前页歌曲播放时旋转
                 Box(Modifier.size(180.dp).align(Alignment.CenterEnd).offset(x = 40.dp)
                     .graphicsLayer { rotationZ = if (pageIsPlaying) spin else 0f }
@@ -341,7 +346,7 @@ private fun FmTurntableRail(
                 Box(Modifier.size(42.dp).clip(CircleShape).background(Color.White)
                     .align(Alignment.BottomEnd).padding(10.dp).clickable {
                         if (pageIsPlaying) onTogglePlay()
-                        else if (song != null) onPlayList(pool, song)
+                        else if (song != null) { onSelectStation(page); onPlayList(pool, song) }
                     }, Alignment.Center) {
                     if (pageIsPlaying) {
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
