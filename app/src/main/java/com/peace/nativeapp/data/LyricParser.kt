@@ -125,9 +125,26 @@ object LyricParser {
         return lines
     }
 
-    /** 解析 QQ roma QRC 为 (行起始ms, 发音文本) 列表；发音文本拼接字级音节，如 "a na ta no ko to wa" */
+    /** 解析音译为 (行起始ms, 发音文本) 列表。支持两种格式：
+     *  - QQ QRC：[start,dur]音(起,持续)音(...)...
+     *  - 网易云 romalrc LRC：[mm:ss.xxx]罗马音文本（逐行）
+     */
     private fun parsePhonetic(raw: String): List<Pair<Long, String>> {
         val out = mutableListOf<Pair<Long, String>>()
+        // 网易云 LRC 格式：[mm:ss.xxx]text
+        val lrcRe = Regex("""\[(\d+):(\d+(?:\.\d+)?)\](.*)""")
+        val isLrc = raw.lines().firstOrNull { it.startsWith("[") }?.let { lrcRe.find(it) != null } ?: false
+        if (isLrc) {
+            for (line in raw.lines()) {
+                val m = lrcRe.find(line) ?: continue
+                val t = (m.groupValues[1].toLongOrNull() ?: 0) * 60_000 +
+                        (m.groupValues[2].toDoubleOrNull() ?: 0.0) * 1000
+                val txt = m.groupValues[3].trim().trim('「', '」')
+                if (txt.isNotEmpty() && txt != "//") out.add(t.toLong() to txt)
+            }
+            return out
+        }
+        // QQ QRC 格式
         val lineRe = Regex("""\[(\d+),(\d+)\](.*)""")
         val syllableRe = Regex("""([^(]+)\(\d+,\d+\)""")
         for (line in raw.lines()) {
