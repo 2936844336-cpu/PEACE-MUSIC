@@ -1,6 +1,7 @@
 package com.peace.nativeapp.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -367,11 +368,14 @@ private fun SongRow(song: Song, playing: Boolean, onPlay: () -> Unit, onArtist: 
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(song.name, color = appFg(), fontSize = 15.sp, maxLines = 1)
-                Row {
-                    Text(song.artistText.split(" / ").first(), color = appSub(), fontSize = 12.sp,
-                        modifier = Modifier.clickable { onArtist() })
-                    Text(" · " + song.album, color = appSub(), fontSize = 12.sp, maxLines = 1)
+                Text(song.name, color = appFg(), fontSize = 15.sp, maxLines = 1,
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(song.artistText.split(" / ").first(), color = appSub(), fontSize = 12.sp, maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false).basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500)
+                            .clickable { onArtist() })
+                    Text(" · " + song.album, color = appSub(), fontSize = 12.sp, maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false).basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
                 }
             }
             Box(Modifier.size(32.dp).clickable { Haptics.tick(); onMore() }, Alignment.Center) {

@@ -4,7 +4,10 @@ import com.cormor.overscroll.core.overScrollVertical
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -25,12 +28,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +98,7 @@ fun HomeScreen(
 ) {
     val bg = appBg()
     val text = appFg()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
 
     val hot = if (hotSongs.isNotEmpty()) hotSongs else songs
     val allRecommend = recSections.flatMap { it.entries }.ifEmpty { songs }
@@ -97,6 +108,23 @@ fun HomeScreen(
     val niche = recSections.getOrNull(1)?.entries?.ifEmpty { hot.drop(3) } ?: hot.drop(3)
     val newSongList = newSongs.ifEmpty { hot.drop(5) }
     val newAlbumList = newAlbums.ifEmpty { hot.drop(2) }
+
+    // 全局唯一的三点菜单状态：打开新的自动替换旧的，杜绝叠加；锚点为 ⋮ 按钮屏幕坐标
+    var songMenu by remember { mutableStateOf<SongMenuState?>(null) }
+
+    // 全局唯一三点菜单：锚定按钮位置展开，同播放页玻璃材质，点外部关闭且不误触
+    if (songMenu != null) {
+        val st = songMenu!!
+        SongMoreMenu(
+            state = st,
+            onPlay = { songMenu = null; onPlay(st.song) },
+            onAddNext = { songMenu = null; onAddNext(st.song); android.widget.Toast.makeText(ctx, "已添加到下一首", android.widget.Toast.LENGTH_SHORT).show() },
+            onFav = { songMenu = null; com.peace.nativeapp.data.FavBridge.toggle(st.song); android.widget.Toast.makeText(ctx, if (st.isFav) "已从资料库移除" else "已添加到资料库", android.widget.Toast.LENGTH_SHORT).show() },
+            onArtist = { songMenu = null; onArtist(st.song) },
+            onShare = { songMenu = null; onShare(st.song) },
+            onDismiss = { songMenu = null }
+        )
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().background(bg).overScrollVertical(),
@@ -136,7 +164,7 @@ fun HomeScreen(
             // ===== 3. 每日推荐：分页竖列表（每页4首，左右滑动切换，对齐 SP）=====
             if (daily.isNotEmpty()) {
                 item { SectionHead("每日推荐", onOpenSection, "每日推荐", daily) }
-                item { DailyPagedList(daily, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying) }
+                item { DailyPagedList(daily, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
             }
 
             // ===== 4. 小众宝藏佳作：图文故事卡横滑 =====
@@ -164,13 +192,13 @@ fun HomeScreen(
             // ===== 6. 新歌精选：竖列表 =====
             if (newSongList.isNotEmpty()) {
                 item { SectionHead("新歌精选", onOpenSection, "新歌精选", newSongList) }
-                itemsIndexed(newSongList.take(8)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying) }
+                itemsIndexed(newSongList.take(8)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
             }
 
             // ===== 7. 本周新发行：竖列表 =====
             if (newAlbumList.isNotEmpty()) {
                 item { SectionHead("本周新发行", onOpenSection, "本周新发行", newAlbumList) }
-                itemsIndexed(newAlbumList.take(6)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying) }
+                itemsIndexed(newAlbumList.take(6)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
             }
 
             // ===== 8. 排行榜：纯色渐变方块横滑 =====
@@ -198,7 +226,7 @@ fun HomeScreen(
             // ===== 最近播放（追加）=====
             if (history.isNotEmpty()) {
                 item { SectionHead("最近播放", onOpenSection, "最近播放", history) }
-                itemsIndexed(history.take(6)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying) }
+                itemsIndexed(history.take(6)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
             }
         }
     }
@@ -466,7 +494,8 @@ private fun FmRoundStation(name: String, pool: List<Song>, onPlayList: (List<Son
 private fun DailyPagedList(
     songs: List<Song>, onPlay: (Song) -> Unit,
     onAddNext: (Song) -> Unit, onArtist: (Song) -> Unit, onShare: (Song) -> Unit,
-    currentKey: String, isPlaying: Boolean
+    currentKey: String, isPlaying: Boolean,
+    onMenuOpen: (SongMenuState) -> Unit = {}
 ) {
     val perPage = 4
     val pageCount = (songs.size + perPage - 1) / perPage
@@ -483,7 +512,7 @@ private fun DailyPagedList(
                 repeat(perPage) { row ->
                     val idx = page * perPage + row
                     if (idx < songs.size) {
-                        SongListRow(songs[idx], idx + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying)
+                        SongListRow(songs[idx], idx + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen)
                         if (row < perPage - 1 && idx + 1 < songs.size) {
                             Box(Modifier.fillMaxWidth().padding(start = 64.dp).height(0.5.dp).background(Color(0x1AFFFFFF)))
                         }
@@ -507,12 +536,12 @@ private fun DailyPagedList(
 private fun SongListRow(
     song: Song, index: Int, onPlay: (Song) -> Unit,
     onAddNext: (Song) -> Unit, onArtist: (Song) -> Unit, onShare: (Song) -> Unit,
-    currentKey: String, isPlaying: Boolean
+    currentKey: String, isPlaying: Boolean,
+    onMenuOpen: (SongMenuState) -> Unit = {}
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     val favKeys by com.peace.nativeapp.data.FavBridge.keys.collectAsState()
     val isFav = favKeys.contains(song.key)
+    var btnPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Row(Modifier.fillMaxWidth().clickable { onPlay(song) }.padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Cover(song, 52.dp, 6.dp)
@@ -524,56 +553,77 @@ private fun SongListRow(
             Text(song.artistText, color = appSub(), fontSize = 12.sp, maxLines = 1,
                 modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
         }
-        Box {
+        Box(Modifier.onGloballyPositioned { coords ->
+            val p = coords.positionInWindow()
+            btnPos = androidx.compose.ui.geometry.Offset(p.x + coords.size.width, p.y + coords.size.height)
+        }) {
             Text("⋮", color = appSub(), fontSize = 18.sp,
-                modifier = Modifier.clickable { menuOpen = true }.padding(4.dp))
+                modifier = Modifier.clickable {
+                    onMenuOpen(SongMenuState(song, isFav, isPlaying && song.key == currentKey, btnPos.x, btnPos.y))
+                }.padding(4.dp))
         }
     }
-    if (menuOpen) {
-        SongMoreMenu(
-            song = song, isFav = isFav, isPlayingThis = isPlaying && song.key == currentKey,
-            onPlay = { menuOpen = false; onPlay(song) },
-            onAddNext = { menuOpen = false; onAddNext(song); android.widget.Toast.makeText(ctx, "已添加到下一首", android.widget.Toast.LENGTH_SHORT).show() },
-            onFav = { menuOpen = false; com.peace.nativeapp.data.FavBridge.toggle(song); android.widget.Toast.makeText(ctx, if (isFav) "已从资料库移除" else "已添加到资料库", android.widget.Toast.LENGTH_SHORT).show() },
-            onArtist = { menuOpen = false; onArtist(song) },
-            onShare = { menuOpen = false; onShare(song) },
-            onDismiss = { menuOpen = false }
-        )
-    }
 }
+
+/** 三点菜单锚点状态：携带歌曲与 ⋮ 按钮右下角窗口坐标(px) */
+private data class SongMenuState(
+    val song: Song, val isFav: Boolean, val isPlayingThis: Boolean,
+    val anchorX: Float, val anchorY: Float
+)
 
 /** SP 同款玻璃三点菜单：深色半透明圆角卡片 + 图标行，模态覆盖 */
 @Composable
 private fun SongMoreMenu(
-    song: Song, isFav: Boolean, isPlayingThis: Boolean,
+    state: SongMenuState,
     onPlay: () -> Unit, onAddNext: () -> Unit, onFav: () -> Unit,
     onArtist: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit
 ) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(0.5f))
-        .clickable(enabled = true, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onDismiss() },
-        Alignment.Center) {
-        Column(
-            Modifier.width(260.dp).clip(RoundedCornerShape(18.dp))
-                .background(if (com.peace.nativeapp.theme.currentIsDark.value) Color(0xEE2C2C2E) else Color(0xF2FFFFFF))
-                .padding(vertical = 10.dp)
-        ) {
-            MenuItemRow(R.drawable.ic_apple_mp_play, if (isPlayingThis) "正在播放" else "立即播放", onPlay)
-            MenuItemRow(R.drawable.ic_next, "下一首播放", onAddNext)
-            MenuItemRow(R.drawable.ic_star, if (isFav) "从资料库移除" else "添加到资料库", onFav)
-            MenuItemRow(R.drawable.lib_artist, "前往艺人", onArtist)
-            MenuItemRow(R.drawable.menu_share, "分享歌曲", onShare)
+    val density = LocalDensity.current
+    val menuW = 200.dp
+    val rowH = 44.dp
+    val menuH = rowH * 5
+    val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    // 锚点(px)→dp；菜单往右展开、右边缘对齐 ⋮ 按钮右侧并右移一点；底部空间不足则上翻到按钮上方
+    val anchorXdp = with(density) { state.anchorX.toDp() }
+    val anchorYdp = with(density) { state.anchorY.toDp() }
+    val x = (anchorXdp - menuW + 8.dp).coerceAtLeast(8.dp)
+    val y = if (anchorYdp + menuH + 12.dp < screenH) anchorYdp - 44.dp else (anchorYdp - menuH - 6.dp).coerceAtLeast(8.dp)
+    val surface = if (com.peace.nativeapp.theme.currentIsDark.value) Color(0xFF2C2C2E) else Color(0xFFE8E8ED)
+    val fg = if (com.peace.nativeapp.theme.currentIsDark.value) Color.White else Color(0xFF1A1A1A)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)
+    ) {
+        // 全屏透明层：吃掉所有点击，只关闭菜单，绝不穿透误触下方列表
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } }) {
+            Column(
+                Modifier.offset { IntOffset(x.roundToPx(), y.roundToPx()) }
+                    .shadow(elevation = 18.dp, shape = RoundedCornerShape(16.dp),
+                        ambientColor = Color.Black.copy(0.3f), spotColor = Color.Black.copy(0.25f))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(surface.copy(0.86f))
+                    .border(0.75.dp, fg.copy(0.10f), RoundedCornerShape(16.dp))
+                    .padding(vertical = 4.dp)
+            ) {
+                MenuItemRow(R.drawable.ic_apple_mp_play, if (state.isPlayingThis) "正在播放" else "立即播放", fg, onPlay, rowH)
+                MenuItemRow(R.drawable.ic_next, "下一首播放", fg, onAddNext, rowH)
+                MenuItemRow(R.drawable.ic_star, if (state.isFav) "从资料库移除" else "添加到资料库", fg, onFav, rowH)
+                MenuItemRow(R.drawable.lib_artist, "前往艺人", fg, onArtist, rowH)
+                MenuItemRow(R.drawable.menu_share, "分享歌曲", fg, onShare, rowH)
+            }
         }
     }
 }
 
 @Composable
-private fun MenuItemRow(icon: Int, text: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 18.dp, vertical = 13.dp),
+private fun MenuItemRow(icon: Int, text: String, fg: Color, onClick: () -> Unit, height: androidx.compose.ui.unit.Dp) {
+    Row(Modifier.fillMaxWidth().height(height).clickable { onClick() }.padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(icon), null, Modifier.size(20.dp),
-            colorFilter = ColorFilter.tint(appFg()))
-        Spacer(Modifier.width(14.dp))
-        Text(text, color = appFg(), fontSize = 15.sp)
+        Image(painterResource(icon), null, Modifier.size(18.dp),
+            colorFilter = ColorFilter.tint(fg.copy(0.85f)))
+        Spacer(Modifier.width(12.dp))
+        Text(text, color = fg, fontSize = 14.sp, maxLines = 1)
     }
 }
 
