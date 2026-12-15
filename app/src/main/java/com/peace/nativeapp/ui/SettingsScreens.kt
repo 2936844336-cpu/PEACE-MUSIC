@@ -142,6 +142,7 @@ fun SettingsScreen(
     var mobileDl by remember { mutableStateOf(AppSettings.mobileDownload) }
     var autoPlay by remember { mutableStateOf(AppSettings.autoPlay) }
     var smartEq by remember { mutableStateOf(AppSettings.smartEq) }
+    var forceCloudRomaji by remember { mutableStateOf(AppSettings.forceCloudRomaji) }
     var haptics by remember { mutableStateOf(AppSettings.haptics) }
     var themeMode by remember { mutableStateOf(AppSettings.themeMode) }
     var adminNotice by remember { mutableStateOf(false) }
@@ -216,6 +217,14 @@ fun SettingsScreen(
                 }
                 ToggleRow("智能音效", "按歌曲曲风自动匹配 EQ", smartEq, fg, fg2) {
                     smartEq = !smartEq; AppSettings.smartEq = smartEq
+                }
+            }
+
+            SectionLabel("歌词", fg2)
+            GroupCard(card) {
+                ToggleRow("强制云端音源", "开=只用在线标准罗马音(推荐)，关=本地转换兜底", forceCloudRomaji, fg, fg2) {
+                    forceCloudRomaji = !forceCloudRomaji; AppSettings.forceCloudRomaji = forceCloudRomaji
+                    com.peace.nativeapp.data.MainViewModel.refreshLyricGlobal()
                 }
             }
 

@@ -70,7 +70,7 @@ object LyricParser {
         lines.any { it.translation.isNotEmpty() || it.phonetic.isNotEmpty() }
 
     /** 解析歌词（主歌词 raw + 翻译 tlyric + 音译 roma），按时间就近挂到对应行 */
-    fun parse(raw: String, tlyric: String = "", roma: String = ""): List<LyricLine> {
+    fun parse(raw: String, tlyric: String = "", roma: String = "", allowLocalRomaji: Boolean = true): List<LyricLine> {
         if (raw.isBlank()) return emptyList()
         var lines = if (raw.contains("[")) parseYrc(raw).ifEmpty { parseLrc(raw) } else return emptyList()
         // 翻译时间轴：[mm:ss.xx]译文
@@ -111,12 +111,15 @@ object LyricParser {
                     if (best != null) line.copy(phonetic = best!!.second) else line
                 }
             }
-            // 2) 本地转换只兜底：日语行若在线没挂上发音，才用本地假名→罗马音
-            lines = lines.map { line ->
-                if (line.phonetic.isBlank() && RomajiConverter.hasKana(line.text)) {
-                    val local = RomajiConverter.convert(line.text)
-                    if (local.isNotBlank()) line.copy(phonetic = local) else line
-                } else line
+            // 2) 本地转换只兜底：日语行若在线没挂上发音，才用本地假名→罗马音。
+            //    forceCloudRomaji（强制云端音源）关闭本地兜底——只用服务器标准音译，读音更准。
+            if (allowLocalRomaji) {
+                lines = lines.map { line ->
+                    if (line.phonetic.isBlank() && RomajiConverter.hasKana(line.text)) {
+                        val local = RomajiConverter.convert(line.text)
+                        if (local.isNotBlank()) line.copy(phonetic = local) else line
+                    } else line
+                }
             }
         }
         return lines

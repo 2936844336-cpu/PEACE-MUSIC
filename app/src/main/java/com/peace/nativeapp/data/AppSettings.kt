@@ -105,6 +105,12 @@ object AppSettings {
         get() = get("show_translation", true)
         set(v) { put("show_translation", v); showTranslationState.value = v }
 
+    // 强制云端音源罗马音：开启后只用服务器 QQ 逐音节音译，完全废弃本地假名转换
+    // （本地转换读音不标准：汉字依赖小词典、标点原样残留）。默认关闭，用户可在设置中开启。
+    var forceCloudRomaji: Boolean
+        get() = get("force_cloud_romaji", false)
+        set(v) = put("force_cloud_romaji", v)
+
     // 播放倍速
     var playbackSpeed: Float
         get() = getFloat("playback_speed", 1.0f)
