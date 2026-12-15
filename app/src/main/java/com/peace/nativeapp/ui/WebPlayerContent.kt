@@ -575,9 +575,10 @@ private fun MetaRow(song: Song, coverModel: String?, isFav: Boolean, onFav: () -
 private fun FavStar(on: Boolean, onClick: () -> Unit) {
     val haptic = rememberHaptic()
     val scale by animateFloatAsState(if (on) 1.15f else 1f, label = "star")
-    Image(painterResource(if (on) R.drawable.ic_star else R.drawable.ic_star_outline), "收藏",
-        Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(if (on) 0.34f else 0.16f))
-            .clickable { haptic(); onClick() }.padding(9.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+    // 直接用 SP 播放页同款图标（自带半透明圆形底）：已收藏实心星 / 未收藏空心星
+    Image(painterResource(if (on) R.drawable.ic_nowplaying_favorited else R.drawable.ic_nowplaying_favorite), "收藏",
+        Modifier.size(46.dp).clickable { haptic(); onClick() }.padding(2.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale },
         colorFilter = ColorFilter.tint(Color.White))
 }
 
