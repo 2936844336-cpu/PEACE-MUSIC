@@ -61,7 +61,7 @@ fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onReplayGuide: () -> Unit =
     }
     Column(
         Modifier.fillMaxSize().background(aboutBg()).statusBarsPadding()
-            .verticalScroll(rememberScrollState()).padding(bottom = 40.dp)
+            .verticalScroll(rememberScrollState()).padding(bottom = 116.dp)
     ) {
         // 顶栏
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -258,7 +258,7 @@ fun AckPage(onBack: () -> Unit) {
     val ctx = LocalContext.current
     Column(
         Modifier.fillMaxSize().background(aboutBg()).statusBarsPadding()
-            .verticalScroll(rememberScrollState()).padding(bottom = 40.dp)
+            .verticalScroll(rememberScrollState()).padding(bottom = 116.dp)
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {

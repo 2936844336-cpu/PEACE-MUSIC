@@ -334,6 +334,18 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             )
         }
 
+        // 关于 / 致谢：与账号页同层渲染（在 dock/mini 之下），dock 与迷你播放器常驻显示
+        if (showAbout && !showAccount && !showSettings) {
+            com.peace.nativeapp.ui.AboutPage(
+                onBack = { showAbout = false },
+                onAck = { showAck = true },
+                onReplayGuide = { showAbout = false; onReplayOnboarding() }
+            )
+            if (showAck) {
+                com.peace.nativeapp.ui.AckPage(onBack = { showAck = false })
+            }
+        }
+
 
 
         }
@@ -483,22 +495,6 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                         onDelete = { pl -> vm.deletePlaylist(pl.id) },
                         onSync = { vm.syncPlaylists() }, syncing = syncing
                     )
-            }
-        }
-
-        // 关于 / 致谢：全屏弹出二级页，渲染在 dock 之上（不被 dock 盖住）
-        if (showAbout) {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(com.peace.nativeapp.theme.appBg())) {
-                com.peace.nativeapp.ui.AboutPage(
-                    onBack = { showAbout = false },
-                    onAck = { showAck = true },
-                    onReplayGuide = { showAbout = false; onReplayOnboarding() }
-                )
-                if (showAck) {
-                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(com.peace.nativeapp.theme.appBg())) {
-                        com.peace.nativeapp.ui.AckPage(onBack = { showAck = false })
-                    }
-                }
             }
         }
 

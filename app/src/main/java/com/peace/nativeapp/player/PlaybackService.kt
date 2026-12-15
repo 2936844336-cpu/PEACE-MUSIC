@@ -127,23 +127,18 @@ class PlaybackService : MediaSessionService() {
     private fun updateLockScreenLyric(p: ExoPlayer, line: String, origTitle: String, origArtist: String, cover: String) {
         val idx = p.currentMediaItemIndex
         val item = p.currentMediaItem ?: return
-        val pos = p.currentPosition
-        val wasPlaying = p.isPlaying
         // 目标 title/artist（对齐 SP SessionLyricTitles：歌词行做标题，歌手-歌名做副标题）
         val title = if (line.isNotBlank()) line else origTitle
         val artist = if (line.isNotBlank() && origTitle.isNotBlank())
             listOf(origArtist, origTitle).filter { it.isNotBlank() }.joinToString(" - ")
         else origArtist
-        val newMeta = androidx.media3.common.MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtist(artist)
-            .setArtworkUri(if (cover.isNotBlank()) android.net.Uri.parse(cover) else item.mediaMetadata.artworkUri)
-            .build()
-        val newItem = item.buildUpon().setMediaMetadata(newMeta).build()
+        // 关键（对齐 SP）：用 buildUpon() 在原 item 上只改 title/artist，保留 URI/标签等全部字段。
+        // Media3 对相同 URI 的 item 做 replaceMediaItem 不会重新加载音频源 —— 不卡。
+        // 绝不 seekTo/play —— 那会重新定位音源造成每句歌词卡一次。
+        val mb = item.mediaMetadata.buildUpon().setTitle(title).setArtist(artist)
+        if (cover.isNotBlank()) mb.setArtworkUri(android.net.Uri.parse(cover))
         try {
-            p.replaceMediaItem(idx, newItem)
-            p.seekTo(pos)
-            if (wasPlaying) p.play()
+            p.replaceMediaItem(idx, item.buildUpon().setMediaMetadata(mb.build()).build())
         } catch (e: Exception) {}
     }
 

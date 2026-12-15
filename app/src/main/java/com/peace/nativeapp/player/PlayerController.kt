@@ -108,7 +108,9 @@ object PlayerController {
     /** 设置页切换锁屏歌词开关：开启立即推当前行，关闭则发空行恢复歌名 */
     fun refreshLockScreenLyric(enabled: Boolean) {
         if (!enabled) { lastLockLine = null; pushLockLyric(""); return }
-        pushLockLyric(currentLyricLine(currentPositionMs()))
+        val line = currentLyricLine(currentPositionMs())
+        lastLockLine = line
+        pushLockLyric(line)
     }
 
     fun init(context: Context) {
