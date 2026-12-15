@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.peace.nativeapp.R
 import com.peace.nativeapp.data.ApiClient
+import com.peace.nativeapp.data.Playlist
 import com.peace.nativeapp.data.Song
 import com.peace.nativeapp.theme.appBg
 import com.peace.nativeapp.theme.appFg
@@ -32,14 +33,14 @@ import com.peace.nativeapp.theme.appSub
 
 /** 首页分区 */
 data class HomeSection(val title: String, val entries: List<Song>)
-
 /** 榜单数据 */
 data class HomeChart(val name: String, val sub: String, val songs: List<Song>)
 
 /**
- * 首页 —— 对齐 Sonify 官方首页（home_phone.jpg）：
- * 顶部三点菜单 · 私人电台(玻璃波形首卡 + 圆形封面横滑) · 小众宝藏图文卡横滑 ·
- * 为你推荐 · 最近播放 · 排行榜方卡。数据复用现有接口。
+ * 首页 —— 1:1 复刻目标截图：
+ * 主页标题 · VIP专属推荐(竖大卡横滑) · 私人电台(玻璃波形卡+圆台) ·
+ * 每日推荐(竖列表) · 小众宝藏佳作(图文故事卡) · 精选歌单(方卡横滑) ·
+ * 新歌精选(竖列表) · 本周新发行(竖列表) · 排行榜(纯色渐变方块横滑)
  */
 @Composable
 fun HomeScreen(
@@ -51,10 +52,12 @@ fun HomeScreen(
     favorites: List<Song> = emptyList(),
     hotSongs: List<Song> = emptyList(),
     charts: List<HomeChart> = emptyList(),
+    playlists: List<Playlist> = emptyList(),
     onPlay: (Song) -> Unit,
     onPlayList: (List<Song>, Song) -> Unit = { list, s -> onPlay(s) },
     onOpenSection: (String, List<Song>) -> Unit = { _, _ -> },
     onOpenRadio: (String, List<Song>) -> Unit = { _, _ -> },
+    onOpenPlaylist: (Playlist) -> Unit = {},
     onMore: () -> Unit = {},
     currentKey: String = "",
     isPlaying: Boolean = false,
@@ -64,18 +67,22 @@ fun HomeScreen(
     val text = appFg()
 
     val hot = if (hotSongs.isNotEmpty()) hotSongs else songs
+    val allRecommend = recSections.flatMap { it.entries }.ifEmpty { songs }
+    val vip = allRecommend.take(12)
     val fmPool = favorites.ifEmpty { hot }
-    val niche = recSections.firstOrNull()?.entries ?: hot
-    val daily = recSections.getOrNull(1)?.entries ?: songs.drop(5)
+    val daily = recSections.firstOrNull()?.entries?.ifEmpty { hot } ?: hot
+    val niche = recSections.getOrNull(1)?.entries?.ifEmpty { hot.drop(3) } ?: hot.drop(3)
+    val newSongs = recSections.getOrNull(2)?.entries?.ifEmpty { hot.drop(5) } ?: hot.drop(5)
+    val newAlbums = recSections.getOrNull(3)?.entries?.ifEmpty { hot.drop(2) } ?: hot.drop(2)
 
     LazyColumn(
         Modifier.fillMaxSize().background(bg).overScrollVertical(),
         contentPadding = PaddingValues(bottom = 116.dp)
     ) {
-        // 顶栏：大标题 + 右上三点菜单
+        // 顶栏
         item {
-            Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp)) {
-                Text("主页", color = text, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+            Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 20.dp)) {
+                Text("主页", color = text, fontSize = 36.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.CenterStart))
                 Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2C2C2E))
                     .clickable { onMore() }.align(Alignment.CenterEnd), Alignment.Center) {
@@ -91,16 +98,23 @@ fun HomeScreen(
                 }
             }
         } else {
-            // ===== 私人电台：玻璃波形首卡 + 圆形封面横滑 =====
+            // ===== 1. VIP 专属推荐：竖向大卡横滑 =====
+            if (vip.isNotEmpty()) {
+                item { SectionHead("VIP 专属推荐", onOpenSection, "VIP 专属推荐", vip) }
+                item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        itemsIndexed(vip.take(10)) { _, song -> VipCard(song, onPlay) }
+                    }
+                }
+            }
+
+            // ===== 2. 私人电台：玻璃波形首卡 + 圆形封面台 =====
             item { SectionHead("私人电台", onOpenRadio, "私人电台", fmPool) }
             item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    // 首卡：私人电台玻璃波形卡
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     item { FmGlassCard(fmPool, onPlayList) }
-                    // 后续：圆形电台台
                     itemsIndexed(listOf("热歌电台", "飙升电台", "新歌电台", "私人漫游")) { i, name ->
                         val pool = when (i) {
                             0 -> hot
@@ -113,50 +127,72 @@ fun HomeScreen(
                 }
             }
 
-            // ===== 小众宝藏佳作：图文故事大卡横滑 =====
+            // ===== 3. 每日推荐：竖列表 =====
+            if (daily.isNotEmpty()) {
+                item { SectionHead("每日推荐", onOpenSection, "每日推荐", daily) }
+                itemsIndexed(daily.take(8)) { i, song -> SongListRow(song, i + 1, onPlay) }
+            }
+
+            // ===== 4. 小众宝藏佳作：图文故事卡横滑 =====
             if (niche.isNotEmpty()) {
                 item { SectionHead("小众宝藏佳作", onOpenSection, "小众宝藏佳作", niche) }
                 item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         itemsIndexed(niche.take(6)) { i, song -> StoryCard(song, i, onPlay) }
                     }
                 }
             }
 
-            // ===== 为你推荐：横滑方卡 =====
-            if (daily.isNotEmpty()) {
-                item { SectionHead("为你推荐", onOpenSection, "为你推荐", daily) }
+            // ===== 5. 精选歌单：方卡横滑 =====
+            if (playlists.isNotEmpty()) {
+                item { SectionHead("精选歌单") }
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(daily.take(14)) { _, song -> SquareCard(song, onPlay) }
+                        itemsIndexed(playlists.take(12)) { _, pl -> PlaylistCard(pl, onOpenPlaylist) }
                     }
                 }
             }
 
-            // ===== 最近播放 =====
+            // ===== 6. 新歌精选：竖列表 =====
+            if (newSongs.isNotEmpty()) {
+                item { SectionHead("新歌精选", onOpenSection, "新歌精选", newSongs) }
+                itemsIndexed(newSongs.take(8)) { i, song -> SongListRow(song, i + 1, onPlay) }
+            }
+
+            // ===== 7. 本周新发行：竖列表 =====
+            if (newAlbums.isNotEmpty()) {
+                item { SectionHead("本周新发行", onOpenSection, "本周新发行", newAlbums) }
+                itemsIndexed(newAlbums.take(6)) { i, song -> SongListRow(song, i + 1, onPlay) }
+            }
+
+            // ===== 8. 排行榜：纯色渐变方块横滑 =====
+            if (charts.isNotEmpty()) {
+                item { SectionHead("排行榜") }
+                item {
+                    val palettes = listOf(
+                        Color(0xFFFF3B5C) to Color(0xFFFF8A3D),
+                        Color(0xFF7C3AED) to Color(0xFF5B21B6),
+                        Color(0xFF0EA5E9) to Color(0xFF0284C7),
+                        Color(0xFFF59E0B) to Color(0xFFEA580C),
+                        Color(0xFF10B981) to Color(0xFF059669),
+                        Color(0xFFEC4899) to Color(0xFFBE185D)
+                    )
+                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        itemsIndexed(charts.take(8)) { i, chart ->
+                            val c = palettes[i % palettes.size]
+                            RankBlock(chart, c.first, c.second, onPlayList)
+                        }
+                    }
+                }
+            }
+
+            // ===== 最近播放（追加）=====
             if (history.isNotEmpty()) {
                 item { SectionHead("最近播放", onOpenSection, "最近播放", history) }
-                item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(history.take(14)) { _, song -> SquareCard(song, onPlay) }
-                    }
-                }
-            }
-
-            // ===== 排行榜：方卡横滑（封面方图 + 名称 + 歌曲数）=====
-            if (charts.isNotEmpty()) {
-                item { SectionHead("排行榜", onOpenSection, "排行榜", charts.flatMap { it.songs }) }
-                item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(charts.take(8)) { _, chart -> RankSquare(chart, onPlayList) }
-                    }
-                }
+                itemsIndexed(history.take(6)) { i, song -> SongListRow(song, i + 1, onPlay) }
             }
         }
     }
@@ -188,26 +224,46 @@ private fun Cover(song: Song, dpSize: androidx.compose.ui.unit.Dp, radius: andro
     )
 }
 
-/** 私人电台首卡：玻璃质感 + 当前歌曲名 + 波形 + 播放按钮 */
+/** VIP 竖大卡：封面 + 底部三行文字（小字副标/大字歌名/歌手） */
+@Composable
+private fun VipCard(song: Song, onPlay: (Song) -> Unit) {
+    Column(Modifier.width(240.dp).clip(RoundedCornerShape(14.dp))
+        .background(Color(0xFF1C1C20)).clickable { onPlay(song) }.spPressScale()) {
+        Box(Modifier.fillMaxWidth().height(260.dp)) {
+            AsyncImage(
+                model = song.cover.takeIf { it.isNotEmpty() }?.let { ApiClient.imageUrl(it) },
+                contentDescription = null, modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
+            )
+            Box(Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))))
+        }
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {
+            Text(song.album.ifEmpty { "精选推荐" }, color = Color(0xFFAAAAAA), fontSize = 12.sp, maxLines = 1)
+            Spacer(Modifier.height(3.dp))
+            Text(song.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Spacer(Modifier.height(3.dp))
+            Text(song.artistText, color = Color(0xFFCCCCCC), fontSize = 14.sp, maxLines = 1)
+        }
+    }
+}
+
+/** 私人电台首卡：玻璃质感 + 歌名 + 波形 + 播放按钮 */
 @Composable
 private fun FmGlassCard(pool: List<Song>, onPlayList: (List<Song>, Song) -> Unit) {
     val song = pool.firstOrNull()
-    Box(
-        Modifier.size(width = 168.dp, height = 168.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF3A3A48), Color(0xFF22222A))))
-            .clickable { if (song != null) onPlayList(pool, song) }
-    ) {
-        // 内嵌封面虚化
+    Box(Modifier.size(168.dp).clip(RoundedCornerShape(18.dp))
+        .background(Brush.linearGradient(listOf(Color(0xFF4A3A48), Color(0xFF2A2028))))
+        .clickable { if (song != null) onPlayList(pool, song) }) {
         if (song != null) {
             AsyncImage(
                 model = song.cover.takeIf { it.isNotEmpty() }?.let { ApiClient.imageUrl(it) },
                 contentDescription = null, modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop, alpha = 0.35f,
+                contentScale = ContentScale.Crop, alpha = 0.3f,
                 error = painterResource(R.mipmap.ic_launcher)
             )
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0x99000000)))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0x88000000)))))
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("♡", color = Color.White, fontSize = 12.sp)
@@ -215,15 +271,14 @@ private fun FmGlassCard(pool: List<Song>, onPlayList: (List<Song>, Song) -> Unit
                 Text("私人电台", color = Color(0xDDFFFFFF), fontSize = 12.sp)
             }
             Spacer(Modifier.weight(1f))
-            Text(song?.name ?: "私人电台", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(song?.artistText ?: "", color = Color(0xCCFFFFFF), fontSize = 12.sp, maxLines = 1)
+            Text(song?.name ?: "私人电台", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(song?.artistText ?: "", color = Color(0xCCFFFFFF), fontSize = 13.sp, maxLines = 1)
             Spacer(Modifier.height(8.dp))
-            // 波形条
             Row(Modifier.height(20.dp), verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                val heights = listOf(6, 12, 8, 18, 10, 14, 7, 16, 9, 13, 6, 11, 15, 8, 12, 7, 14, 9)
-                heights.forEach { h -> Box(Modifier.width(2.dp).height(h.dp).clip(RoundedCornerShape(1.dp))
-                    .background(Color(0xAAFFFFFF))) }
+                listOf(6,12,8,18,10,14,7,16,9,13,6,11,15,8,12,7).forEach { h ->
+                    Box(Modifier.width(2.dp).height(h.dp).clip(RoundedCornerShape(1.dp)).background(Color(0xAAFFFFFF)))
+                }
             }
         }
         Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White)
@@ -233,7 +288,6 @@ private fun FmGlassCard(pool: List<Song>, onPlayList: (List<Song>, Song) -> Unit
     }
 }
 
-/** 圆形电台台 */
 @Composable
 private fun FmRoundStation(name: String, pool: List<Song>, onPlayList: (List<Song>, Song) -> Unit) {
     Column(Modifier.width(96.dp).clickable { if (pool.isNotEmpty()) onPlayList(pool, pool.first()) },
@@ -246,66 +300,83 @@ private fun FmRoundStation(name: String, pool: List<Song>, onPlayList: (List<Son
             )
         }
         Spacer(Modifier.height(8.dp))
-        Text(name, color = appFg(), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(name, color = appFg(), fontSize = 13.sp, maxLines = 1)
     }
 }
 
-/** 小众宝藏图文故事卡：左竖图 + 右文字（MUSIC STORY / 歌名 / 歌手 / 推荐） */
+/** 竖列表行：小方封面 + 歌名 + 歌手 + ⋮ */
+@Composable
+private fun SongListRow(song: Song, index: Int, onPlay: (Song) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onPlay(song) }.padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Cover(song, 52.dp, 6.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(song.name, color = appFg(), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            Text(song.artistText, color = appSub(), fontSize = 12.sp, maxLines = 1)
+        }
+        Text("⋮", color = appSub(), fontSize = 18.sp)
+    }
+}
+
+/** 图文故事卡：左竖图 + 右 MUSIC STORY / 歌名 / 歌手 / 推荐语 */
 @Composable
 private fun StoryCard(song: Song, index: Int, onPlay: (Song) -> Unit) {
-    Row(Modifier.width(300.dp).height(150.dp).clip(RoundedCornerShape(12.dp))
+    Row(Modifier.width(320.dp).height(160.dp).clip(RoundedCornerShape(12.dp))
         .background(Color(0xFF1C1C1E)).clickable { onPlay(song) }) {
-        // 左竖图
         AsyncImage(
             model = song.cover.takeIf { it.isNotEmpty() }?.let { ApiClient.imageUrl(it) },
-            contentDescription = null, modifier = Modifier.width(150.dp).fillMaxHeight(),
+            contentDescription = null, modifier = Modifier.width(160.dp).fillMaxHeight(),
             contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
         )
-        // 右文字
         Column(Modifier.weight(1f).padding(12.dp)) {
-            Text("MUSIC STORY%03d".format(index + 1), color = Color(0xFFFF6B9D),
-                fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text(song.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            Text("MUSIC STORY%03d".format(index + 1), color = Color(0xFFF5C542),
+                fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Text(song.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
-            Text(song.artistText, color = Color(0xFFB0B0B8), fontSize = 12.sp, maxLines = 1)
+            Text(song.artistText, color = Color(0xFFB0B0B8), fontSize = 13.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.weight(1f))
-            Text("♥ 推荐", color = Color(0xFF888890), fontSize = 11.sp)
+            Text("♥ 推荐", color = Color(0xFF888890), fontSize = 12.sp)
         }
     }
 }
 
+/** 精选歌单方卡：封面 + 名称 + X首 */
 @Composable
-private fun SquareCard(song: Song, onPlay: (Song) -> Unit) {
-    Column(Modifier.width(132.dp).clickable { onPlay(song) }.spPressScale()) {
-        Cover(song, 132.dp)
-        Spacer(Modifier.height(7.dp))
-        Text(song.name, color = appFg(), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-        Text(song.artistText, color = appSub(), fontSize = 11.sp, maxLines = 1)
-    }
-}
-
-@Composable
-private fun RankSquare(chart: HomeChart, onPlayList: (List<Song>, Song) -> Unit) {
-    val song = chart.songs.firstOrNull()
-    Column(Modifier.width(132.dp).clickable {
-        if (song != null) onPlayList(chart.songs, song)
-    }.spPressScale()) {
-        Box {
+private fun PlaylistCard(pl: Playlist, onClick: (Playlist) -> Unit) {
+    Column(Modifier.width(150.dp).clickable { onClick(pl) }.spPressScale()) {
+        Box(Modifier.size(150.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF2A2A30))) {
             AsyncImage(
-                model = song?.cover?.takeIf { it.isNotEmpty() }?.let { ApiClient.imageUrl(it) },
-                contentDescription = null, modifier = Modifier.size(132.dp).clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF2A2A30)), contentScale = ContentScale.Crop,
-                error = painterResource(R.mipmap.ic_launcher)
+                model = pl.cover.takeIf { it.isNotEmpty() }?.let { ApiClient.imageUrl(it) },
+                contentDescription = null, modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
             )
-            Box(Modifier.size(132.dp).clip(RoundedCornerShape(8.dp)).background(
-                Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
-            Text("TOP", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp))
         }
         Spacer(Modifier.height(7.dp))
-        Text(chart.name, color = appFg(), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-        Text("${chart.songs.size} 首", color = appSub(), fontSize = 11.sp)
+        Text(pl.name, color = appFg(), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        Text("${pl.trackNum} 首", color = appSub(), fontSize = 12.sp)
+    }
+}
+
+/** 排行榜纯色渐变方块：白色大字标题 + 下方名称/首数 */
+@Composable
+private fun RankBlock(chart: HomeChart, c1: Color, c2: Color, onPlayList: (List<Song>, Song) -> Unit) {
+    Column(Modifier.width(160.dp).clickable {
+        chart.songs.firstOrNull()?.let { onPlayList(chart.songs, it) }
+    }.spPressScale()) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
+            .background(Brush.verticalGradient(listOf(c1, c2))), Alignment.Center) {
+            Text(chart.name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                lineHeight = 30.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(chart.name.replace("榜", "").ifEmpty { chart.name }, color = appFg(), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text("${chart.songs.size} 首", color = appSub(), fontSize = 13.sp)
     }
 }
