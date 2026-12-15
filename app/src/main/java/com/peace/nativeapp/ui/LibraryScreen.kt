@@ -3,6 +3,7 @@ package com.peace.nativeapp.ui
 import com.cormor.overscroll.core.overScrollVertical
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -202,8 +203,10 @@ fun LibraryScreen(
                                     placeholder = painterResource(R.mipmap.ic_launcher),
                                     error = painterResource(R.mipmap.ic_launcher))
                                 Spacer(Modifier.height(5.dp))
-                                Text(g.album, color = appFg(), fontSize = 13.sp, maxLines = 1)
-                                Text(g.artist, color = appSub(), fontSize = 11.sp, maxLines = 1)
+                                Text(g.album, color = appFg(), fontSize = 13.sp, maxLines = 1,
+                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+                                Text(g.artist, color = appSub(), fontSize = 11.sp, maxLines = 1,
+                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
                             }
                         } }
                     }
@@ -277,7 +280,8 @@ private fun PlaylistCard(pl: Playlist, onOpen: () -> Unit, onPin: () -> Unit, on
             }
         }
         Spacer(Modifier.height(5.dp))
-        Text(pl.name, color = appFg(), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(pl.name, color = appFg(), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
         Text("${pl.trackNum} 首" + if (pl.creator.isNotEmpty()) " · ${pl.creator}" else "",
             color = appSub(), fontSize = 11.sp, maxLines = 1)
     }

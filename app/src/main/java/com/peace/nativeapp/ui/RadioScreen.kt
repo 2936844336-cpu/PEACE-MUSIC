@@ -92,11 +92,13 @@ fun RadioScreen(
             }
         }
         Spacer(Modifier.height(20.dp))
+        // 按 platform+songId 去重：同一首歌点多次只显示一次（服务器入库也已去重，这里双保险）
+        val recentUnique = recent.distinctBy { it.key }
         Text("新近内容 ›", color = appFg(), fontSize = 19.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
-                .clickable { onOpenRecent(recent) })
+                .clickable { onOpenRecent(recentUnique) })
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            recent.take(12).chunked(2).forEach { row ->
+            recentUnique.take(12).chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     row.forEach { song -> Box(Modifier.weight(1f)) { GridCard(song, onPlay) } }
                 }

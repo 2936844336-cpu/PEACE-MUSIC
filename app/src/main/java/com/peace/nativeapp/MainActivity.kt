@@ -117,6 +117,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     val vipRecommend by vm.vipRecommend.collectAsState()
     val newSongs by vm.newSongs.collectAsState()
     val newAlbums by vm.newAlbums.collectAsState()
+    val fmPlayingStation by vm.fmPlayingStation.collectAsState()
     val favorites by vm.favorites.collectAsState()
     // 收藏桥接：把服务器收藏集合同步给播放页/歌词页/播放列表的星星，点击星星走服务器同步
     androidx.compose.runtime.LaunchedEffect(favorites) {
@@ -284,10 +285,25 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     onPlayList = { list, song -> vm.playListFrom(list, song) },
                     onOpenSection = { title, songs -> vm.openDetail(title, "", songs) },
                     onOpenPlaylist = { pl -> vm.openPlaylist(pl.id, pl.name, pl.platformName) },
+                    onTogglePlay = { vm.togglePlay() },
+                    onAddNext = { s -> com.peace.nativeapp.player.PlayerController.addNext(s) },
+                    onArtist = { s -> vm.openArtist(s.artistText, s.platform) },
+                    onShare = { s ->
+                        updateScope.launch {
+                            val url = com.peace.nativeapp.data.ApiClient.shareUrl(s)
+                            val text = "正在听 ${s.name} - ${s.artistText} · PEACE MUSIC" + (if (!url.isNullOrEmpty()) "\n$url" else "")
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text)
+                            }
+                            runCatching { appCtx.startActivity(android.content.Intent.createChooser(send, "分享歌曲")) }
+                        }
+                    },
                     onMore = { com.peace.nativeapp.ui.Haptics.click(appCtx); showMore = true },
                     currentKey = currentSong?.key ?: "",
                     isPlaying = playing,
-                    loggedIn = loggedIn
+                    loggedIn = loggedIn,
+                    fmPlayingStation = fmPlayingStation,
+                    onSelectStation = { vm.setFmPlayingStation(it) }
                 )
             }
             } // AnimatedContent

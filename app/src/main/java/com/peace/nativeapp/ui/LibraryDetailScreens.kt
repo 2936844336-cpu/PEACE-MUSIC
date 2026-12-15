@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -155,7 +156,8 @@ private fun PlaylistBigCard(pl: Playlist, onOpen: (Playlist) -> Unit, onPin: (Pl
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(pl.name, color = appFg(), fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(pl.name, color = appFg(), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1,
+            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
         Text("${pl.trackNum} 首${if (pl.creator.isNotEmpty()) " · ${pl.creator}" else ""}", color = appSub(), fontSize = 12.sp, maxLines = 1)
     }
 }

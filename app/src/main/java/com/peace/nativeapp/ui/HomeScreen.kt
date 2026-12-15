@@ -2,6 +2,7 @@ package com.peace.nativeapp.ui
 
 import com.cormor.overscroll.core.overScrollVertical
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.*
@@ -20,12 +21,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -82,7 +84,9 @@ fun HomeScreen(
     onMore: () -> Unit = {},
     currentKey: String = "",
     isPlaying: Boolean = false,
-    loggedIn: Boolean = true
+    loggedIn: Boolean = true,
+    fmPlayingStation: Int = -1,
+    onSelectStation: (Int) -> Unit = {}
 ) {
     val bg = appBg()
     val text = appFg()
@@ -95,7 +99,6 @@ fun HomeScreen(
     val niche = recSections.getOrNull(1)?.entries?.ifEmpty { hot.drop(3) } ?: hot.drop(3)
     val newSongList = newSongs.ifEmpty { hot.drop(5) }
     val newAlbumList = newAlbums.ifEmpty { hot.drop(2) }
-    var fmPlayingStation by remember { mutableIntStateOf(-1) }
 
     LazyColumn(
         Modifier.fillMaxSize().background(bg).overScrollVertical(),
@@ -130,7 +133,7 @@ fun HomeScreen(
 
             // ===== 2. 私人电台：旋转唱片转盘 + 玻璃叠层 + 滑动切歌（对齐 SP）=====
             item { SectionHead("私人电台", onOpenRadio, "私人电台", fmPool) }
-            item { FmTurntableRail(fmPool, charts, hot, favorites, onPlayList, currentKey, isPlaying, onTogglePlay, fmPlayingStation) { fmPlayingStation = it } }
+            item { FmTurntableRail(fmPool, charts, hot, favorites, onPlayList, currentKey, isPlaying, onTogglePlay, fmPlayingStation, onSelectStation) }
 
             // ===== 3. 每日推荐：分页竖列表（每页4首，左右滑动切换，对齐 SP）=====
             if (daily.isNotEmpty()) {
@@ -232,23 +235,39 @@ private fun Cover(song: Song, dpSize: androidx.compose.ui.unit.Dp, radius: andro
 /** VIP 竖大卡：封面 + 底部三行文字（小字副标/大字歌名/歌手） */
 @Composable
 private fun VipCard(song: Song, onPlay: (Song) -> Unit) {
-    Column(Modifier.width(240.dp).clip(RoundedCornerShape(14.dp))
-        .background(Color(0xFF1C1C20)).clickable { onPlay(song) }.spPressScale()) {
-        Box(Modifier.fillMaxWidth().height(260.dp)) {
+    val coverModel = song.cover.takeIf { it.isNotEmpty() }?.let { ApiClient.imageUrl(it) }
+    // 封面铺满整卡；底部叠毛玻璃透色文字区（固定毛玻璃+白字，不做深浅色适配）
+    Box(Modifier.width(240.dp).height(330.dp).clip(RoundedCornerShape(14.dp))
+        .clickable { onPlay(song) }.spPressScale()) {
+        AsyncImage(
+            model = coverModel, contentDescription = null, modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
+        )
+        // 底部毛玻璃：同一张封面放大+模糊透出色彩，叠半透明暗化层保证白字清晰
+        Box(Modifier.fillMaxWidth().height(112.dp).align(Alignment.BottomCenter).clip(RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))) {
             AsyncImage(
-                model = song.cover.takeIf { it.isNotEmpty() }?.let { ApiClient.imageUrl(it) },
-                contentDescription = null, modifier = Modifier.fillMaxSize(),
+                model = coverModel, contentDescription = null,
+                modifier = Modifier.fillMaxSize().scale(1.4f).blur(14.dp),
                 contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
             )
             Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))))
-        }
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {
-            Text(song.album.ifEmpty { "精选推荐" }, color = Color(0xFFAAAAAA), fontSize = 12.sp, maxLines = 1)
-            Spacer(Modifier.height(3.dp))
-            Text(song.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Spacer(Modifier.height(3.dp))
-            Text(song.artistText, color = Color(0xFFCCCCCC), fontSize = 14.sp, maxLines = 1)
+                Brush.verticalGradient(listOf(Color(0x33000000), Color(0x99000000)))))
+            Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 14.dp)) {
+                // 专辑名与歌名相同时显示"单曲"，避免重复（网易云榜单很多单曲专辑名=歌名）
+                val subLine = when {
+                    song.album.isBlank() -> "精选推荐"
+                    song.album.equals(song.name, true) -> "单曲"
+                    else -> song.album
+                }
+                Text(subLine, color = Color.White.copy(0.72f), fontSize = 12.sp, maxLines = 1,
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+                Spacer(Modifier.height(3.dp))
+                Text(song.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+                Spacer(Modifier.height(3.dp))
+                Text(song.artistText, color = Color.White.copy(0.82f), fontSize = 14.sp, maxLines = 1,
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+            }
         }
     }
 }
@@ -487,9 +506,11 @@ private fun SongListRow(
         Cover(song, 52.dp, 6.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(song.name, color = appFg(), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.name, color = appFg(), fontSize = 15.sp, maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
             Spacer(Modifier.height(3.dp))
-            Text(song.artistText, color = appSub(), fontSize = 12.sp, maxLines = 1)
+            Text(song.artistText, color = appSub(), fontSize = 12.sp, maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
         }
         Box {
             Text("⋮", color = appSub(), fontSize = 18.sp,

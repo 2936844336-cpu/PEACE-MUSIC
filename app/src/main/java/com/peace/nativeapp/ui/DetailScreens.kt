@@ -2,6 +2,7 @@ package com.peace.nativeapp.ui
 
 import com.cormor.overscroll.core.overScrollVertical
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -164,7 +165,9 @@ private fun DetailAlbumCard(song: Song, onPlay: (Song) -> Unit, albumMode: Boole
         }
         Spacer(Modifier.height(7.dp))
         Text(if (albumMode && song.album.isNotEmpty()) song.album else song.name,
-            color = appFg(), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-        Text(song.artistText, color = appSub(), fontSize = 12.sp, maxLines = 1)
+            color = appFg(), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+        Text(song.artistText, color = appSub(), fontSize = 12.sp, maxLines = 1,
+            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
     }
 }

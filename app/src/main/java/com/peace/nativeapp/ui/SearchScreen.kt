@@ -2,6 +2,7 @@ package com.peace.nativeapp.ui
 
 import com.cormor.overscroll.core.overScrollVertical
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -211,8 +212,10 @@ private fun SearchSongRow(song: Song, onPlay: (Song) -> Unit) {
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(song.name, color = appFg(), fontSize = 14.sp, maxLines = 1)
-            Text(song.artistText, color = appSub(), fontSize = 12.sp, maxLines = 1)
+            Text(song.name, color = appFg(), fontSize = 14.sp, maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+            Text(song.artistText, color = appSub(), fontSize = 12.sp, maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
         }
     }
 }

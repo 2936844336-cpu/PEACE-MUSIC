@@ -206,6 +206,11 @@ class MainViewModel : ViewModel() {
     }
     private val _history = MutableStateFlow<List<Song>>(emptyList())
     val history: StateFlow<List<Song>> = _history.asStateFlow()
+
+    // 私人电台当前播放的电台索引（-1=无）：提到 VM 层持久化，切 tab/页面重建后播放态不丢
+    private val _fmPlayingStation = MutableStateFlow(-1)
+    val fmPlayingStation: StateFlow<Int> = _fmPlayingStation.asStateFlow()
+    fun setFmPlayingStation(i: Int) { _fmPlayingStation.value = i }
     // 当前账户信息
     private val _me = MutableStateFlow<MeInfo>(MeInfo())
     val me: StateFlow<MeInfo> = _me.asStateFlow()
