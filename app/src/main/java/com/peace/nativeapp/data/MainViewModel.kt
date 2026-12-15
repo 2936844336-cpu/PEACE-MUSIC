@@ -53,27 +53,38 @@ class MainViewModel : ViewModel() {
         }
         val forceCloud = AppSettings.forceCloudRomaji  // 强制云端音源：只用服务器音译，废弃本地转换
         viewModelScope.launch {
-            // 传 platform/songId/artist，服务器按平台+歌手精确匹配，避免同名翻唱歌词串台
-            var data = ApiClient.lyric(song.name, song.platform, song.songId, song.artistText)
-            if (seq != lyricReqSeq) return@launch  // 已有更新的请求，丢弃旧结果
-
-            // 强制云端且首次没拿到 roma：立即用纯歌名+QQ 重试一次拿标准音译。
-            // （歌名带括号/前缀或 platform=songId 组合可能导致首请求 roma 为空）
+            val cacheKey = com.peace.nativeapp.data.LyricCache.key(song.name, song.platform, song.songId, song.artistText)
             val pureName = song.name.replace(Regex("""[（(【][^）)】]*[）)】]"""), "").trim()
-            if (forceCloud && data.roma.isBlank() && pureName.length >= 2) {
-                val retry = ApiClient.lyric(pureName, "qq", "", song.artistText)
+
+            // 1) 优先本地缓存：歌词+罗马音+翻译已一次性下载好，直接解析，不再联网匹配
+            var data = com.peace.nativeapp.data.LyricCache.get(cacheKey)
+            var fromCache = data != null
+
+            if (data == null) {
+                // 2) 无缓存：联网下载完整歌词数据。用纯歌名+QQ 拿（已验证能返回标准逐音节 roma）
+                data = ApiClient.lyric(pureName.ifBlank { song.name }, "qq", "", song.artistText)
                 if (seq != lyricReqSeq) return@launch
-                if (retry.roma.isNotBlank()) data = retry
+                // 兜底：纯歌名没歌词 → 用原始 platform/songId 再取
+                if (data.yrc.isBlank() && data.lrc.isBlank()) {
+                    data = ApiClient.lyric(song.name, song.platform, song.songId, song.artistText)
+                    if (seq != lyricReqSeq) return@launch
+                }
+                // 下载后立即持久化（含 roma），下次直接本地加载
+                com.peace.nativeapp.data.LyricCache.save(cacheKey, data)
             }
 
-            var raw = if (data.yrc.isNotBlank()) data.yrc else data.lrc
+            val raw = if (data.yrc.isNotBlank()) data.yrc else data.lrc
             var parsed = com.peace.nativeapp.data.LyricParser.parse(raw, data.tlyric, data.roma, allowLocalRomaji = !forceCloud)
-            // 兜底：歌词解析为空（缺失/乱码/未命中）→ 去掉 songId 重新联网智能匹配
-            if (parsed.isEmpty()) {
-                data = ApiClient.lyric(song.name, "qq", "", song.artistText)
+
+            // 3) 兜底：缓存里是老数据(无 roma)且强制云端 → 联网补一次标准 roma 并回写缓存
+            if (forceCloud && data.roma.isBlank() && pureName.length >= 2) {
+                val fresh = ApiClient.lyric(pureName, "qq", "", song.artistText)
                 if (seq != lyricReqSeq) return@launch
-                raw = if (data.yrc.isNotBlank()) data.yrc else data.lrc
-                parsed = com.peace.nativeapp.data.LyricParser.parse(raw, data.tlyric, data.roma, allowLocalRomaji = !forceCloud)
+                if (fresh.roma.isNotBlank()) {
+                    data = data.copy(roma = fresh.roma)
+                    com.peace.nativeapp.data.LyricCache.save(cacheKey, data)
+                    parsed = com.peace.nativeapp.data.LyricParser.parse(raw, data.tlyric, data.roma, allowLocalRomaji = false)
+                }
             }
             _lyrics.value = parsed
         }

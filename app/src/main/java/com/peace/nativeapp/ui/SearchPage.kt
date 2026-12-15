@@ -160,7 +160,7 @@ fun SearchPage(
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                             focusedTextColor = text, unfocusedTextColor = text,
-                            cursorColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
+                            cursorColor = AppleBlue, focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent
                         ),
                         shape = RoundedCornerShape(12.dp)

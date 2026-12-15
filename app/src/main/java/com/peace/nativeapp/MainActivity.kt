@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
         // 初始化网站数据客户端：恢复登录态 + 启用本地缓存（与网页端同源同机制）
         ApiClient.init(this)
         com.peace.nativeapp.data.AppSettings.init(this)
+        com.peace.nativeapp.data.LyricCache.init(this)
         com.peace.nativeapp.data.LocalMusicEngine.bindContext(this)
         com.peace.nativeapp.ui.Haptics.init(this)
         com.peace.nativeapp.player.PlayerController.init(this)
@@ -274,8 +275,16 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             }
             } // AnimatedContent
 
-        // 搜索二级页（全屏覆盖，对齐网页搜索页）
-        if (showSearchPage && currentView == "search") {
+        // 搜索二级页（全屏覆盖，对齐网页搜索页）：SP 风格柔和淡入 + 轻微缩放
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showSearchPage && currentView == "search",
+            enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(220)) +
+                androidx.compose.animation.scaleIn(
+                    animationSpec = androidx.compose.animation.core.tween(260), initialScale = 0.97f),
+            exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(160)) +
+                androidx.compose.animation.scaleOut(
+                    animationSpec = androidx.compose.animation.core.tween(180), targetScale = 0.98f)
+        ) {
             com.peace.nativeapp.ui.SearchPage(
                 currentKey = currentSong?.key ?: "",
                 onBack = { showSearchPage = false },
@@ -406,8 +415,20 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             }
         }
 
-        // 资料库专用二级页（直接显示，避免动画期间状态波动导致消失）
-        if (libPage != null && !playerVisible) {
+        // 资料库专用二级页：SP 风格柔和淡入 + 轻微缩放（无位移无回弹）
+        androidx.compose.animation.AnimatedVisibility(
+            visible = libPage != null && !playerVisible,
+            enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(220)) +
+                androidx.compose.animation.scaleIn(
+                    animationSpec = androidx.compose.animation.core.tween(260),
+                    initialScale = 0.97f
+                ),
+            exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(160)) +
+                androidx.compose.animation.scaleOut(
+                    animationSpec = androidx.compose.animation.core.tween(180),
+                    targetScale = 0.98f
+                )
+        ) {
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(0.45f)).clickable(enabled = true) {})
             when (libPage) {
                     "playlists" -> MyPlaylistsScreen(

@@ -250,7 +250,10 @@ fun SettingsScreen(
 
             SectionLabel("存储", fg2)
             GroupCard(card) {
-                ValueRow("清理高解析缓存", "清理", fg, fg2, onClearCache)
+                ValueRow("清理缓存", "歌词 ${com.peace.nativeapp.data.LyricCache.count()} 首 · 点击清理", fg, fg2, {
+                    com.peace.nativeapp.data.LyricCache.clearAll()
+                    onClearCache()
+                })
             }
 
             SectionLabel("后台播放", fg2)
