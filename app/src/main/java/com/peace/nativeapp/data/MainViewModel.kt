@@ -169,6 +169,12 @@ class MainViewModel : ViewModel() {
     // 新发现榜单
     private val _charts = MutableStateFlow<List<Triple<String, String, List<Song>>>>(emptyList())
     val charts: StateFlow<List<Triple<String, String, List<Song>>>> = _charts.asStateFlow()
+    // 首页精选歌单（网易云官方精选歌单广场，真实数据）
+    private val _featuredPlaylists = MutableStateFlow<List<com.peace.nativeapp.data.Playlist>>(emptyList())
+    val featuredPlaylists: StateFlow<List<com.peace.nativeapp.data.Playlist>> = _featuredPlaylists.asStateFlow()
+    // 首页实时榜单（倾听 /api/charts，QQ+网易云混合）
+    private val _realtimeCharts = MutableStateFlow<List<com.peace.nativeapp.data.RealtimeChart>>(emptyList())
+    val realtimeCharts: StateFlow<List<com.peace.nativeapp.data.RealtimeChart>> = _realtimeCharts.asStateFlow()
     // 首页专属精选推荐（网易云"私人漫游"精选歌单，真实数据）
     private val _vipRecommend = MutableStateFlow<List<Song>>(emptyList())
     val vipRecommend: StateFlow<List<Song>> = _vipRecommend.asStateFlow()
@@ -514,6 +520,10 @@ class MainViewModel : ViewModel() {
                 _newAlbums.value = ApiClient.playlist("2884035")
                     .ifEmpty { _newSongs.value }
             }
+            // 首页精选歌单（真实网易云精选歌单广场）
+            launch { _featuredPlaylists.value = ApiClient.featuredPlaylists() }
+            // 首页实时榜单（QQ+网易云混合真实榜单）
+            launch { _realtimeCharts.value = ApiClient.charts() }
         }
     }
 

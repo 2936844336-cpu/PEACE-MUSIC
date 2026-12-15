@@ -22,6 +22,23 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
+    // 自管理音频焦点：只在「其他 App 真正抢走焦点」时暂停自己，不永久霸占导致别人无声
+    private var audioManager: android.media.AudioManager? = null
+    private var focusRequest: android.media.AudioFocusRequest? = null
+    private var focusGranted = false
+    private val focusListener = android.media.AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            // 其他 App 永久拿到焦点（如打开另一个音乐软件）→ 暂停本 App
+            android.media.AudioManager.AUDIOFOCUS_LOSS,
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                focusGranted = false
+                player?.pause()
+            }
+            android.media.AudioManager.AUDIOFOCUS_GAIN -> focusGranted = true
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -38,6 +55,8 @@ class PlaybackService : MediaSessionService() {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     // 机型保活：小米/MIUI 等后台会冻结 CPU，持有部分 WakeLock 保证播放不中断
                     if (isPlaying) acquireWakeLock() else releaseWakeLock()
+                    // 音频焦点：开始播放时请求焦点；停止时释放（仅"独占"模式）
+                    if (isPlaying) requestFocusIfNeeded() else abandonFocusIfNeeded()
                     // 首次出声时把 EQ 绑定到本 player 的 audio session
                     if (isPlaying) {
                         EqEngine.attach(audioSessionId)
@@ -92,8 +111,13 @@ class PlaybackService : MediaSessionService() {
                 EqEngine.apply(preset)
             }
             ACTION_AUDIO_FOCUS -> {
-                // 设置切换「允许与其他应用同时播放」后，动态刷新音频焦点策略
-                player?.let { applyAudioFocus(it) }
+                // 设置切换「允许与其他应用同时播放」后，动态调整焦点：
+                // 开=混音→释放焦点；关=独占→若正在播放则请求焦点（别人抢走才暂停）
+                if (com.peace.nativeapp.data.AppSettings.allowMultiAudio) {
+                    abandonFocusIfNeeded()
+                } else if (player?.isPlaying == true) {
+                    requestFocusIfNeeded()
+                }
             }
             ACTION_LYRIC -> {
                 // 锁屏歌词：把当前歌词行写进 MediaItem 的 title，系统锁屏/通知栏/灵动岛读取显示
@@ -143,19 +167,56 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * 应用音频焦点策略。
-     * allowMultiAudio=false（默认）：AUDIOFOCUS_GAIN 独占 —— 其他音乐App抢到焦点时本App自动暂停。
-     * allowMultiAudio=true：不处理音频焦点 —— 允许与其他App同时播放（混音）。
+     * 设置音频属性。handleAudioFocus 恒为 false —— 焦点由本类自管理，
+     * 避免 ExoPlayer 内建逻辑在 setAudioAttributes 重入时反复 request/abandon 造成误暂停、别人无声。
      */
     private fun applyAudioFocus(p: ExoPlayer) {
-        val allowMulti = com.peace.nativeapp.data.AppSettings.allowMultiAudio
-        val usage = android.media.AudioAttributes.USAGE_MEDIA
-        val contentType = android.media.AudioAttributes.CONTENT_TYPE_MUSIC
         val attr = androidx.media3.common.AudioAttributes.Builder()
-            .setUsage(usage)
-            .setContentType(contentType)
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
-        p.setAudioAttributes(attr, !allowMulti) // handleAudioFocus = !allowMulti
+        p.setAudioAttributes(attr, false)
+    }
+
+    /** 独占模式下请求音频焦点：本 App 出声时请求 GAIN；其他 App 抢走时 focusListener 会暂停自己 */
+    private fun requestFocusIfNeeded() {
+        if (com.peace.nativeapp.data.AppSettings.allowMultiAudio) return // 允许混音：完全不碰焦点
+        if (focusGranted) return
+        if (audioManager == null) audioManager = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val am = audioManager ?: return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            if (focusRequest == null) {
+                focusRequest = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build())
+                    .setOnAudioFocusChangeListener(focusListener)
+                    .build()
+            }
+            focusGranted = am.requestAudioFocus(focusRequest!!) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            @Suppress("DEPRECATION")
+            focusGranted = am.requestAudioFocus(
+                focusListener,
+                android.media.AudioManager.STREAM_MUSIC,
+                android.media.AudioManager.AUDIOFOCUS_GAIN
+            ) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+    }
+
+    /** 停止播放时释放焦点，让其他 App 可以正常出声 */
+    private fun abandonFocusIfNeeded() {
+        if (!focusGranted) return
+        val am = audioManager ?: return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            focusRequest?.let { am.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            am.abandonAudioFocus(focusListener)
+        }
+        focusGranted = false
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -165,6 +226,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         releaseWakeLock()
+        abandonFocusIfNeeded()
         EqEngine.release()
         session?.release()
         player?.release()

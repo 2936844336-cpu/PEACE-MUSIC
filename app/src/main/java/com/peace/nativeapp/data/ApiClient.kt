@@ -12,6 +12,9 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
+/** 实时榜单：id / 名称 / 副标题 / 歌曲列表（QQ+网易云混合） */
+data class RealtimeChart(val id: String, val name: String, val subtitle: String, val songs: List<Song>)
+
 /**
  * 网站数据客户端 —— 所有数据都从用户网站(findstars.lnjzzyh.xyz/music)获取，
  * 与网页端同一套 API。对齐网页机制：token 持久化 + 响应本地缓存 + 15s 超时，
@@ -441,6 +444,40 @@ object ApiClient {
                     creator = o.optString("creator", ""),
                     platform = o.optString("platform", "ncm"),
                     pinned = o.optBoolean("pinned", false)
+                )
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+
+    /** 首页精选歌单（网易云官方精选歌单广场，真实数据） */
+    suspend fun featuredPlaylists(): List<Playlist> {
+        val json = get("api/featured-playlists") ?: return emptyList()
+        return try {
+            val arr = JSONObject(json).optJSONArray("items") ?: return emptyList()
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                Playlist(
+                    id = o.optString("id", ""), name = o.optString("name", ""),
+                    cover = o.optString("cover", ""),
+                    trackCount = o.optInt("trackCount", 0),
+                    platform = o.optString("platform", "ncm")
+                )
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+
+    /** 实时榜单（倾听 /api/charts，QQ+网易云混合） */
+    suspend fun charts(): List<RealtimeChart> {
+        val json = get("api/charts") ?: return emptyList()
+        return try {
+            val arr = JSONObject(json).optJSONArray("items") ?: return emptyList()
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val songs = parseSongsFromArray(o.optJSONArray("songs"))
+                if (songs.isEmpty()) return@mapNotNull null
+                RealtimeChart(
+                    o.optString("id", ""), o.optString("name", ""),
+                    o.optString("subtitle", ""), songs
                 )
             }
         } catch (e: Exception) { emptyList() }

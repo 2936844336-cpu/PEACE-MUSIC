@@ -114,6 +114,8 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     val playerVisible by vm.playerVisible.collectAsState()
     val recSections by vm.recSections.collectAsState()
     val charts by vm.charts.collectAsState()
+    val featuredPlaylists by vm.featuredPlaylists.collectAsState()
+    val realtimeCharts by vm.realtimeCharts.collectAsState()
     val vipRecommend by vm.vipRecommend.collectAsState()
     val newSongs by vm.newSongs.collectAsState()
     val newAlbums by vm.newAlbums.collectAsState()
@@ -276,8 +278,9 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     songs = hot, loading = loading, isDark = true,
                     recSections = recSections.map { HomeSection(it.first, it.second) },
                     history = history, favorites = favorites, hotSongs = hot,
-                    charts = charts.map { HomeChart(it.first, "全网热门榜单", it.third) },
-                    playlists = playlists,
+                    charts = realtimeCharts.map { HomeChart(it.name, it.subtitle, it.songs) },
+                    playlists = featuredPlaylists.ifEmpty { playlists },
+                    onOpenChart = { title, songs -> vm.openDetail(title, "实时榜单", songs) },
                     vipRecommend = vipRecommend,
                     newSongs = newSongs,
                     newAlbums = newAlbums,

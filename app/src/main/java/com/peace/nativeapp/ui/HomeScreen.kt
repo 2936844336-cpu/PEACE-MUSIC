@@ -85,6 +85,7 @@ fun HomeScreen(
     onOpenSection: (String, List<Song>) -> Unit = { _, _ -> },
     onOpenRadio: (String, List<Song>) -> Unit = { _, _ -> },
     onOpenPlaylist: (Playlist) -> Unit = {},
+    onOpenChart: (String, List<Song>) -> Unit = { _, _ -> },
     onTogglePlay: () -> Unit = {},
     onAddNext: (Song) -> Unit = {},
     onArtist: (Song) -> Unit = {},
@@ -217,7 +218,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(charts.take(8)) { i, chart ->
                             val c = palettes[i % palettes.size]
-                            RankBlock(chart, c.first, c.second, onPlayList)
+                            RankBlock(chart, c.first, c.second, onOpenChart)
                         }
                     }
                 }
@@ -673,10 +674,8 @@ private fun PlaylistCard(pl: Playlist, onClick: (Playlist) -> Unit) {
 
 /** 排行榜纯色渐变方块：白色大字标题 + 下方名称/首数 */
 @Composable
-private fun RankBlock(chart: HomeChart, c1: Color, c2: Color, onPlayList: (List<Song>, Song) -> Unit) {
-    Column(Modifier.width(160.dp).clickable {
-        chart.songs.firstOrNull()?.let { onPlayList(chart.songs, it) }
-    }.spPressScale()) {
+private fun RankBlock(chart: HomeChart, c1: Color, c2: Color, onOpenChart: (String, List<Song>) -> Unit) {
+    Column(Modifier.width(160.dp).clickable { onOpenChart(chart.name, chart.songs) }.spPressScale()) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
             .background(Brush.verticalGradient(listOf(c1, c2))), Alignment.Center) {
             Text(chart.name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold,
@@ -685,6 +684,6 @@ private fun RankBlock(chart: HomeChart, c1: Color, c2: Color, onPlayList: (List<
         }
         Spacer(Modifier.height(8.dp))
         Text(chart.name.replace("榜", "").ifEmpty { chart.name }, color = appFg(), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        Text("${chart.songs.size} 首", color = appSub(), fontSize = 13.sp)
+        Text("${chart.songs.size} 首 · 实时", color = appSub(), fontSize = 13.sp)
     }
 }
