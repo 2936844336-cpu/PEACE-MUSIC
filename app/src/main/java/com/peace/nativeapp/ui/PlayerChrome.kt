@@ -234,7 +234,8 @@ fun PlayerChrome(
                         .fillMaxWidth()
                         // 展开态也留左右边距：对齐 SP/Apple Music，mini 明显比 dock 窄
                         .padding(horizontal = lerp(20f, 54f, cp).dp)
-                        .height(lerp(56f, 54f, cp).dp)
+                        // 迷你播放器高度统一 48dp（展开/折叠一致），折叠圆钮也 48dp → 三者齐平
+                        .height(48.dp)
                         .onGloballyPositioned { c ->
                             val p = c.positionInWindow()
                             miniBounds = Rect(p.x, p.y, p.x + c.size.width, p.y + c.size.height)
@@ -278,7 +279,7 @@ fun PlayerChrome(
                 selectedIndex = { selected },
                 onCompactSelected = { idx -> chromeState.setCollapsed(false); onTab(idx) },
                 expandedNavigationBounds = { navBounds },
-                compactButtonSize = 54.dp,
+                compactButtonSize = 48.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -315,7 +316,7 @@ private fun CompactMiniCapsule(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(48.dp)
             .pointerInput(sheet, onOpen) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { _, dy -> if (dy < 0f) sheet?.dragBy(-dy / 1400f) },
@@ -374,7 +375,7 @@ private fun GlassMiniBar(
 ) {
     val haptic = rememberHaptic()
     val tick = rememberTick()
-    val barHeight = lerp(56f, 46f, foldP).dp
+    val barHeight = 48.dp
     val isLight = !com.peace.nativeapp.liquid.isFlamingoInDarkMode()
     val liquid = com.peace.nativeapp.theme.currentLiquidGlass.value
     val textC = if (isLight) Color(0xFF1A1A1A) else Color.White
