@@ -57,13 +57,25 @@ class MainViewModel : ViewModel() {
             if (seq != lyricReqSeq) return@launch  // 已有更新的请求，丢弃旧结果
             var raw = if (data.yrc.isNotBlank()) data.yrc else data.lrc
             var parsed = com.peace.nativeapp.data.LyricParser.parse(raw, data.tlyric, data.roma)
-            // 兜底：首次解析为空（歌词缺失/乱码/接口未命中）→ 去掉 songId 重新联网智能匹配一次，
-            // 避免"暂无歌词"却不联网。服务器已清理乱码库并加了入库防护。
+            // 兜底1：首次解析为空（歌词缺失/乱码/接口未命中）→ 去掉 songId 重新联网智能匹配一次
             if (parsed.isEmpty()) {
                 data = ApiClient.lyric(song.name, "qq", "", song.artistText)
                 if (seq != lyricReqSeq) return@launch
                 raw = if (data.yrc.isNotBlank()) data.yrc else data.lrc
                 parsed = com.peace.nativeapp.data.LyricParser.parse(raw, data.tlyric, data.roma)
+            }
+            // 兜底2：歌名带括号/前缀（如 "PLANET (行星)"）时首请求可能拿不到在线 roma，
+            // 用纯歌名（去括号）+ artist 再请求一次，取更标准的 QQ 逐音节音译。
+            // 有在线 roma 就重解析覆盖（读音标准、无汉字残留）；本地转换仍作最终兜底。
+            val pureName = song.name.replace(Regex("""[（(【][^）)】]*[）)】]"""), "").trim()
+            val hasRoma = parsed.any { it.phonetic.isNotBlank() && com.peace.nativeapp.data.RomajiConverter.hasKana(it.text) }
+            if (pureName.length >= 2 && (data.roma.isBlank() || !hasRoma)) {
+                val retry = ApiClient.lyric(pureName, "qq", "", song.artistText)
+                if (seq != lyricReqSeq) return@launch
+                if (retry.roma.isNotBlank()) {
+                    // 用纯歌名的在线 roma 重新解析（歌词主体沿用当前 raw，只换音译源）
+                    parsed = com.peace.nativeapp.data.LyricParser.parse(raw, data.tlyric, retry.roma)
+                }
             }
             _lyrics.value = parsed
         }

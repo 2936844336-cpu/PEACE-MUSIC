@@ -94,11 +94,12 @@ object LyricParser {
                 if (best != null) line.copy(translation = best!!.second) else line
             }
         }
-        // 音译：日语歌用【本地假名→罗马音转换】（100% 可靠，不依赖服务器 roma 字段）；
-        // 粤语/其他非假名歌用服务器 roma（客户端拿得到就用，拿不到也不影响日语歌）。
+        // 音译：优先用【在线 QQ roma】（逐音节、读音标准，和倾听/插件同源）；
+        // 只有在线 roma 缺失/该行没匹配上时，才用本地假名→罗马音转换兜底。
         if (lines.isNotEmpty()) {
-            // 先把服务器 roma 按时间挂上（粤语拼音等）
-            if (roma.isNotBlank()) {
+            // 1) 先把服务器 roma（QQ 逐音节音译）按时间挂上
+            val hasOnlineRoma = roma.isNotBlank()
+            if (hasOnlineRoma) {
                 val pl = parsePhonetic(roma)
                 lines = lines.map { line ->
                     var best: Pair<Long, String>? = null
@@ -110,9 +111,9 @@ object LyricParser {
                     if (best != null) line.copy(phonetic = best!!.second) else line
                 }
             }
-            // 日语行：本地转换覆盖（假名→罗马音）。去掉行内标注符号后转换。
+            // 2) 本地转换只兜底：日语行若在线没挂上发音，才用本地假名→罗马音
             lines = lines.map { line ->
-                if (RomajiConverter.hasKana(line.text)) {
+                if (line.phonetic.isBlank() && RomajiConverter.hasKana(line.text)) {
                     val local = RomajiConverter.convert(line.text)
                     if (local.isNotBlank()) line.copy(phonetic = local) else line
                 } else line
