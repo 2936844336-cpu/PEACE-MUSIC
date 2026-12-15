@@ -114,6 +114,9 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     val playerVisible by vm.playerVisible.collectAsState()
     val recSections by vm.recSections.collectAsState()
     val charts by vm.charts.collectAsState()
+    val vipRecommend by vm.vipRecommend.collectAsState()
+    val newSongs by vm.newSongs.collectAsState()
+    val newAlbums by vm.newAlbums.collectAsState()
     val favorites by vm.favorites.collectAsState()
     // 收藏桥接：把服务器收藏集合同步给播放页/歌词页/播放列表的星星，点击星星走服务器同步
     androidx.compose.runtime.LaunchedEffect(favorites) {
@@ -274,6 +277,9 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     history = history, favorites = favorites, hotSongs = hot,
                     charts = charts.map { HomeChart(it.first, "全网热门榜单", it.third) },
                     playlists = playlists,
+                    vipRecommend = vipRecommend,
+                    newSongs = newSongs,
+                    newAlbums = newAlbums,
                     onPlay = { vm.playSong(it) },
                     onPlayList = { list, song -> vm.playListFrom(list, song) },
                     onOpenSection = { title, songs -> vm.openDetail(title, "", songs) },

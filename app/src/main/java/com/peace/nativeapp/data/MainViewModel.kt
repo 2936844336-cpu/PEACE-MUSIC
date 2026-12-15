@@ -169,6 +169,15 @@ class MainViewModel : ViewModel() {
     // 新发现榜单
     private val _charts = MutableStateFlow<List<Triple<String, String, List<Song>>>>(emptyList())
     val charts: StateFlow<List<Triple<String, String, List<Song>>>> = _charts.asStateFlow()
+    // 首页专属精选推荐（网易云"私人漫游"精选歌单，真实数据）
+    private val _vipRecommend = MutableStateFlow<List<Song>>(emptyList())
+    val vipRecommend: StateFlow<List<Song>> = _vipRecommend.asStateFlow()
+    // 首页新歌精选（网易云新歌榜 3779629，真实新歌）
+    private val _newSongs = MutableStateFlow<List<Song>>(emptyList())
+    val newSongs: StateFlow<List<Song>> = _newSongs.asStateFlow()
+    // 首页本周新发行（网易云原创歌曲榜 2250011882，真实新发行）
+    private val _newAlbums = MutableStateFlow<List<Song>>(emptyList())
+    val newAlbums: StateFlow<List<Song>> = _newAlbums.asStateFlow()
     // 资料库
     private val _favorites = MutableStateFlow<List<Song>>(emptyList())
     val favorites: StateFlow<List<Song>> = _favorites.asStateFlow()
@@ -484,9 +493,22 @@ class MainViewModel : ViewModel() {
             val ids = listOf("3778678" to "热歌榜", "19723756" to "飙升榜", "3779629" to "新歌榜")
             ids.forEach { (id, name) ->
                 val songs = ApiClient.playlist(id)
-                if (songs.isNotEmpty()) result.add(Triple(name, id, songs))
+                if (songs.isNotEmpty()) {
+                    result.add(Triple(name, id, songs))
+                    // 首页真实数据：新歌榜→新歌精选
+                    if (id == "3779629") _newSongs.value = songs
+                }
             }
             _charts.value = result
+            // 首页真实数据：专属精选推荐（原创榜）/ 本周新发行（新歌速递 diverse）
+            launch {
+                _vipRecommend.value = ApiClient.playlist("2250011882")
+                    .ifEmpty { ApiClient.recommend().flatMap { it.second } }
+            }
+            launch {
+                _newAlbums.value = ApiClient.playlist("2884035")
+                    .ifEmpty { _newSongs.value }
+            }
         }
     }
 

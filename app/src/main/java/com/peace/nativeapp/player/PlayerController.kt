@@ -342,6 +342,22 @@ object PlayerController {
         }
     }
 
+    /**
+     * 清空播放列表：保留当前正在播放的歌（播放不中断），移除其余所有队列项。
+     * 供播放列表面板「清除」按钮调用。
+     */
+    fun clearQueue() {
+        val cur = songs.getOrNull(_currentIndex.value)
+        val newList = if (cur != null) listOf(cur) else emptyList()
+        songs = newList
+        _queue.value = newList
+        _currentIndex.value = if (newList.isEmpty()) 0 else 0
+        controller?.let { c ->
+            val items = newList.mapIndexed { i, s -> mediaItem(s, i) }
+            c.setMediaItems(items, 0, 0L)
+        }
+    }
+
     /** 拖动调整顺序：同步 UI 队列 + 重建 Session 队列 */
     fun moveItem(from: Int, to: Int) {
         val list = _queue.value.toMutableList()

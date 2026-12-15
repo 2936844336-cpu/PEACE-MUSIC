@@ -3,7 +3,10 @@ package com.peace.nativeapp.ui
 import com.cormor.overscroll.core.overScrollVertical
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -11,11 +14,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +43,7 @@ data class HomeChart(val name: String, val sub: String, val songs: List<Song>)
 
 /**
  * 首页 —— 1:1 复刻目标截图：
- * 主页标题 · VIP专属推荐(竖大卡横滑) · 私人电台(玻璃波形卡+圆台) ·
+ * 主页标题 · 专属精选推荐(竖大卡横滑) · 私人电台(玻璃波形卡+圆台) ·
  * 每日推荐(竖列表) · 小众宝藏佳作(图文故事卡) · 精选歌单(方卡横滑) ·
  * 新歌精选(竖列表) · 本周新发行(竖列表) · 排行榜(纯色渐变方块横滑)
  */
@@ -53,6 +58,9 @@ fun HomeScreen(
     hotSongs: List<Song> = emptyList(),
     charts: List<HomeChart> = emptyList(),
     playlists: List<Playlist> = emptyList(),
+    vipRecommend: List<Song> = emptyList(),
+    newSongs: List<Song> = emptyList(),
+    newAlbums: List<Song> = emptyList(),
     onPlay: (Song) -> Unit,
     onPlayList: (List<Song>, Song) -> Unit = { list, s -> onPlay(s) },
     onOpenSection: (String, List<Song>) -> Unit = { _, _ -> },
@@ -68,12 +76,12 @@ fun HomeScreen(
 
     val hot = if (hotSongs.isNotEmpty()) hotSongs else songs
     val allRecommend = recSections.flatMap { it.entries }.ifEmpty { songs }
-    val vip = allRecommend.take(12)
+    val vipList = vipRecommend.ifEmpty { allRecommend }.take(12)
     val fmPool = favorites.ifEmpty { hot }
     val daily = recSections.firstOrNull()?.entries?.ifEmpty { hot } ?: hot
     val niche = recSections.getOrNull(1)?.entries?.ifEmpty { hot.drop(3) } ?: hot.drop(3)
-    val newSongs = recSections.getOrNull(2)?.entries?.ifEmpty { hot.drop(5) } ?: hot.drop(5)
-    val newAlbums = recSections.getOrNull(3)?.entries?.ifEmpty { hot.drop(2) } ?: hot.drop(2)
+    val newSongList = newSongs.ifEmpty { hot.drop(5) }
+    val newAlbumList = newAlbums.ifEmpty { hot.drop(2) }
 
     LazyColumn(
         Modifier.fillMaxSize().background(bg).overScrollVertical(),
@@ -81,8 +89,8 @@ fun HomeScreen(
     ) {
         // 顶栏
         item {
-            Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 20.dp)) {
-                Text("主页", color = text, fontSize = 36.sp, fontWeight = FontWeight.Bold,
+            Box(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 22.dp, bottom = 12.dp)) {
+                Text("主页", color = text, fontSize = 30.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.CenterStart))
                 Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2C2C2E))
                     .clickable { onMore() }.align(Alignment.CenterEnd), Alignment.Center) {
@@ -99,38 +107,24 @@ fun HomeScreen(
             }
         } else {
             // ===== 1. VIP 专属推荐：竖向大卡横滑 =====
-            if (vip.isNotEmpty()) {
-                item { SectionHead("VIP 专属推荐", onOpenSection, "VIP 专属推荐", vip) }
+            if (vipList.isNotEmpty()) {
+                item { SectionHead("专属精选推荐", onOpenSection, "专属精选推荐", vipList) }
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        itemsIndexed(vip.take(10)) { _, song -> VipCard(song, onPlay) }
+                        itemsIndexed(vipList.take(10)) { _, song -> VipCard(song, onPlay) }
                     }
                 }
             }
 
-            // ===== 2. 私人电台：玻璃波形首卡 + 圆形封面台 =====
+            // ===== 2. 私人电台：旋转唱片转盘 + 玻璃叠层 + 滑动切歌（对齐 SP）=====
             item { SectionHead("私人电台", onOpenRadio, "私人电台", fmPool) }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    item { FmGlassCard(fmPool, onPlayList) }
-                    itemsIndexed(listOf("热歌电台", "飙升电台", "新歌电台", "私人漫游")) { i, name ->
-                        val pool = when (i) {
-                            0 -> hot
-                            1 -> charts.getOrNull(1)?.songs ?: hot.drop(2)
-                            2 -> charts.getOrNull(2)?.songs ?: hot.drop(4)
-                            else -> (favorites + hot).distinctBy { it.key }
-                        }
-                        FmRoundStation(name, pool, onPlayList)
-                    }
-                }
-            }
+            item { FmTurntableRail(fmPool, charts, hot, favorites, onPlayList) }
 
-            // ===== 3. 每日推荐：竖列表 =====
+            // ===== 3. 每日推荐：分页竖列表（每页4首，左右滑动切换，对齐 SP）=====
             if (daily.isNotEmpty()) {
                 item { SectionHead("每日推荐", onOpenSection, "每日推荐", daily) }
-                itemsIndexed(daily.take(8)) { i, song -> SongListRow(song, i + 1, onPlay) }
+                item { DailyPagedList(daily, onPlay) }
             }
 
             // ===== 4. 小众宝藏佳作：图文故事卡横滑 =====
@@ -156,15 +150,15 @@ fun HomeScreen(
             }
 
             // ===== 6. 新歌精选：竖列表 =====
-            if (newSongs.isNotEmpty()) {
-                item { SectionHead("新歌精选", onOpenSection, "新歌精选", newSongs) }
-                itemsIndexed(newSongs.take(8)) { i, song -> SongListRow(song, i + 1, onPlay) }
+            if (newSongList.isNotEmpty()) {
+                item { SectionHead("新歌精选", onOpenSection, "新歌精选", newSongList) }
+                itemsIndexed(newSongList.take(8)) { i, song -> SongListRow(song, i + 1, onPlay) }
             }
 
             // ===== 7. 本周新发行：竖列表 =====
-            if (newAlbums.isNotEmpty()) {
-                item { SectionHead("本周新发行", onOpenSection, "本周新发行", newAlbums) }
-                itemsIndexed(newAlbums.take(6)) { i, song -> SongListRow(song, i + 1, onPlay) }
+            if (newAlbumList.isNotEmpty()) {
+                item { SectionHead("本周新发行", onOpenSection, "本周新发行", newAlbumList) }
+                itemsIndexed(newAlbumList.take(6)) { i, song -> SongListRow(song, i + 1, onPlay) }
             }
 
             // ===== 8. 排行榜：纯色渐变方块横滑 =====
@@ -248,6 +242,92 @@ private fun VipCard(song: Song, onPlay: (Song) -> Unit) {
     }
 }
 
+/** 私人电台转盘：横滑切换电台，每张卡是一张旋转唱片 + 玻璃信息叠层（对齐 SP 录屏效果） */
+@Composable
+private fun FmTurntableRail(
+    fmPool: List<Song>, charts: List<HomeChart>, hot: List<Song>, favorites: List<Song>,
+    onPlayList: (List<Song>, Song) -> Unit
+) {
+    val stations = listOf(
+        Triple("私人电台", fmPool.ifEmpty { hot }, "♡"),
+        Triple("热歌电台", hot, "♫"),
+        Triple("飙升电台", charts.getOrNull(1)?.songs?.ifEmpty { hot } ?: hot, "↗"),
+        Triple("新歌电台", charts.getOrNull(2)?.songs?.ifEmpty { hot } ?: hot, "✦"),
+        Triple("私人漫游", (favorites + hot).distinctBy { it.key }, "∞")
+    )
+    val pagerState = rememberPagerState(pageCount = { stations.size })
+    val infiniteTransition = rememberInfiniteTransition(label = "fmSpin")
+    val spin by infiniteTransition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing), RepeatMode.Restart),
+        label = "fmSpinAngle"
+    )
+    Column {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth().height(180.dp),
+            pageSpacing = 12.dp,
+            contentPadding = PaddingValues(horizontal = 20.dp)
+        ) { page ->
+            val (name, pool, icon) = stations[page]
+            val song = pool.getOrNull(pagerState.currentPage % pool.size.coerceAtLeast(1))
+            Box(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(18.dp))
+                .background(Brush.linearGradient(listOf(
+                    listOf(Color(0xFF4A3A48), Color(0xFF2A2028)),
+                    listOf(Color(0xFF2A4050), Color(0xFF1C2832)),
+                    listOf(Color(0xFF4A4030), Color(0xFF2C261C))
+                )[page % 3]))
+                .clickable { if (song != null) onPlayList(pool, song) }) {
+                // 旋转唱片（右侧露出一半）
+                Box(Modifier.size(180.dp).align(Alignment.CenterEnd).offset(x = 40.dp)
+                    .graphicsLayer { rotationZ = spin }
+                    .clip(CircleShape)
+                    .background(Color(0xFF111111))) {
+                    AsyncImage(
+                        model = song?.cover?.takeIf { it.isNotEmpty() }?.let { ApiClient.imageUrl(it) },
+                        contentDescription = null, modifier = Modifier.fillMaxSize().clip(CircleShape),
+                        contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
+                    )
+                    Box(Modifier.size(46.dp).clip(CircleShape).background(Color(0x33000000))
+                        .align(Alignment.Center), Alignment.Center) {
+                        Box(Modifier.size(14.dp).clip(CircleShape).background(Color(0xCCFFFFFF)))
+                    }
+                }
+                // 左侧玻璃信息叠层
+                Box(Modifier.fillMaxWidth().background(
+                    Brush.horizontalGradient(listOf(Color(0xCC141414), Color(0x66141414), Color.Transparent))))
+                Column(Modifier.padding(18.dp).fillMaxHeight()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(icon, color = Color(0xFFFF6B9D), fontSize = 14.sp)
+                        Spacer(Modifier.width(5.dp))
+                        Text(name, color = Color.White, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(song?.name ?: name, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(song?.artistText ?: "", color = Color(0xCCFFFFFF), fontSize = 13.sp, maxLines = 1)
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.height(16.dp), verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        listOf(6,12,8,16,10,14,7,13,9,11).forEach { h ->
+                            Box(Modifier.width(2.dp).height(h.dp).clip(RoundedCornerShape(1.dp)).background(Color(0xAAFFFFFF)))
+                        }
+                    }
+                }
+                Box(Modifier.size(42.dp).clip(CircleShape).background(Color.White)
+                    .align(Alignment.BottomEnd).padding(8.dp), Alignment.Center) {
+                    Text("▶", color = Color(0xFF1A1A1A), fontSize = 17.sp)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
+            repeat(stations.size) { i ->
+                Box(Modifier.size(6.dp).padding(1.dp).clip(CircleShape)
+                    .background(if (pagerState.currentPage == i) Color.White else Color(0x55FFFFFF)))
+            }
+        }
+    }
+}
+
 /** 私人电台首卡：玻璃质感 + 歌名 + 波形 + 播放按钮 */
 @Composable
 private fun FmGlassCard(pool: List<Song>, onPlayList: (List<Song>, Song) -> Unit) {
@@ -301,6 +381,42 @@ private fun FmRoundStation(name: String, pool: List<Song>, onPlayList: (List<Son
         }
         Spacer(Modifier.height(8.dp))
         Text(name, color = appFg(), fontSize = 13.sp, maxLines = 1)
+    }
+}
+
+/** 每日推荐分页竖列表：每页4首，HorizontalPager 左右滑动切换（对齐 SP DiscoveryPagedSongColumns） */
+@Composable
+private fun DailyPagedList(songs: List<Song>, onPlay: (Song) -> Unit) {
+    val perPage = 4
+    val pageCount = (songs.size + perPage - 1) / perPage
+    if (pageCount == 0) return
+    val pagerState = rememberPagerState(pageCount = { pageCount })
+    Column {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth().height(64.dp * perPage),
+            verticalAlignment = Alignment.Top
+        ) { page ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                repeat(perPage) { row ->
+                    val idx = page * perPage + row
+                    if (idx < songs.size) {
+                        SongListRow(songs[idx], idx + 1, onPlay)
+                        if (row < perPage - 1 && idx + 1 < songs.size) {
+                            Box(Modifier.fillMaxWidth().padding(start = 64.dp).height(0.5.dp).background(Color(0x1AFFFFFF)))
+                        }
+                    }
+                }
+            }
+        }
+        // 分页指示点
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center) {
+            repeat(pageCount.coerceAtMost(10)) { i ->
+                Box(Modifier.size(6.dp).padding(1.dp)
+                    .clip(CircleShape)
+                    .background(if (pagerState.currentPage == i) Color.White else Color(0x55FFFFFF)))
+            }
+        }
     }
 }
 

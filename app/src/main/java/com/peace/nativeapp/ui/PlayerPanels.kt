@@ -231,6 +231,7 @@ fun HistoryPanel(
     onAddSimilar: () -> Unit = {},
     onPlaySong: (Song) -> Unit = {},
 ) {
+    var showClearConfirm by remember { mutableStateOf(false) }
     // 播放模式以 PlayerController 为唯一源：PC 0单曲 1列表 2随机 3无限
     val pcMode by com.peace.nativeapp.player.PlayerController.playMode.collectAsState()
     val mode = when (pcMode) { 0 -> 2; 2 -> 0; else -> pcMode } // 映射到UI: 0随机 1列表 2单曲 3无限
@@ -309,7 +310,9 @@ fun HistoryPanel(
             Row(Modifier.fillMaxWidth().padding(top = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("历史记录", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                Text("清除", color = Color.White.copy(0.5f), fontSize = 13.sp)
+                Text("清除", color = Color.White.copy(0.5f), fontSize = 13.sp,
+                    modifier = Modifier.clickable { showClearConfirm = true }
+                        .padding(vertical = 4.dp, horizontal = 6.dp))
             }
             Text(if (mode == 3) "正在自动播放类似音乐" else "", color = Color.White.copy(0.45f), fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
@@ -360,6 +363,31 @@ fun HistoryPanel(
                 onLyrics = onOpenLyrics, onQueue = onDismiss,
                 currentLevel = currentLevel, audioBadge = audioBadge)
             Spacer(Modifier.height(16.dp))
+        }
+
+        // 清除历史/播放列表确认弹窗（对齐 SP：深色卡片 + 蓝色操作）
+        if (showClearConfirm) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showClearConfirm = false },
+                containerColor = Color(0xFF1C1C1E),
+                title = null,
+                text = {
+                    Text("你确定要清除历史记录吗？", color = Color.White, fontSize = 17.sp)
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        com.peace.nativeapp.player.PlayerController.clearQueue()
+                        showClearConfirm = false
+                    }) {
+                        Text("清除历史记录", color = Color(0xFF0A84FF), fontSize = 15.sp)
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showClearConfirm = false }) {
+                        Text("取消", color = Color(0xFF0A84FF), fontSize = 15.sp)
+                    }
+                }
+            )
         }
     }
 }
