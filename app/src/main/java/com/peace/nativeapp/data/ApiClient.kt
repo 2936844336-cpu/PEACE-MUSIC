@@ -222,8 +222,9 @@ object ApiClient {
     }
 
     /** 推荐分区（登录后完整） */
-    suspend fun recommend(): List<Pair<String, List<Song>>> {
-        val json = get("api/recommend") ?: return emptyList()
+    suspend fun recommend(fresh: Boolean = true): List<Pair<String, List<Song>>> {
+        // fresh=1：每次进 App 强制服务器按当前口味重算推荐，不用旧的缓存列表
+        val json = get(if (fresh) "api/recommend?fresh=1" else "api/recommend") ?: return emptyList()
         return try {
             val arr = JSONObject(json).optJSONArray("sections") ?: return emptyList()
             (0 until arr.length()).mapNotNull { i ->

@@ -1,6 +1,7 @@
 package com.peace.nativeapp.ui
 
 import com.cormor.overscroll.core.overScrollVertical
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.*
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -102,10 +104,7 @@ fun HomeScreen(
             Box(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 22.dp, bottom = 12.dp)) {
                 Text("主页", color = text, fontSize = 30.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.CenterStart))
-                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2C2C2E))
-                    .clickable { onMore() }.align(Alignment.CenterEnd), Alignment.Center) {
-                    Text("⋮", color = text, fontSize = 22.sp)
-                }
+                Box(Modifier.align(Alignment.CenterEnd)) { com.peace.nativeapp.ui.PageMoreButton(onClick = onMore) }
             }
         }
 
@@ -267,14 +266,17 @@ private fun FmTurntableRail(
         Triple("私人漫游", (favorites + hot).distinctBy { it.key }, "∞")
     )
     val pagerState = rememberPagerState(pageCount = { stations.size })
-    // 唱片只在"当前页歌曲正在播放"时旋转
-    val pageSong = stations.getOrNull(pagerState.currentPage)?.second?.getOrNull(0)
-    val pageIsPlaying = isPlaying && pageSong != null && pageSong.key == currentKey
     val infiniteTransition = rememberInfiniteTransition(label = "fmSpin")
     val spin by infiniteTransition.animateFloat(
         initialValue = 0f, targetValue = 360f,
         animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing), RepeatMode.Restart),
         label = "fmSpinAngle"
+    )
+    // 波形节拍：0→1 循环，仅播放时驱动跳动
+    val wavePhase by infiniteTransition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        label = "fmWave"
     )
     Column {
         HorizontalPager(
@@ -284,7 +286,10 @@ private fun FmTurntableRail(
             contentPadding = PaddingValues(horizontal = 20.dp)
         ) { page ->
             val (name, pool, icon) = stations[page]
-            val song = pool.getOrNull(pagerState.currentPage % pool.size.coerceAtLeast(1))
+            // 每个电台页显示固定的代表歌（用 page 索引，稳定不随滑动跳变）
+            val song = pool.getOrNull(page % pool.size.coerceAtLeast(1))
+            // 用本页实际显示的歌判断播放状态：key 对上且 isPlaying 才转唱片/跳波形/显示暂停
+            val pageIsPlaying = isPlaying && song != null && song.key == currentKey
             Box(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(18.dp))
                 .background(Brush.linearGradient(listOf(
                     listOf(Color(0xFF4A3A48), Color(0xFF2A2028)),
@@ -322,7 +327,12 @@ private fun FmTurntableRail(
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.height(16.dp), verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        listOf(6,12,8,16,10,14,7,13,9,11).forEach { h ->
+                        val bases = listOf(6,12,8,16,10,14,7,13,9,11)
+                        bases.forEachIndexed { i, base ->
+                            val h = if (pageIsPlaying) {
+                                val w = (kotlin.math.sin((wavePhase + i * 0.17f) * 2f * Math.PI) + 1f) / 2f
+                                (4f + w * 12f).toInt().coerceIn(3, 16)
+                            } else base
                             Box(Modifier.width(2.dp).height(h.dp).clip(RoundedCornerShape(1.dp)).background(Color(0xAAFFFFFF)))
                         }
                     }
@@ -426,7 +436,8 @@ private fun DailyPagedList(
             modifier = Modifier.fillMaxWidth().height(74.dp * perPage),
             verticalAlignment = Alignment.Top
         ) { page ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            // 水平 padding 交给 SongListRow 内部(20dp)，这里不再叠加，避免封面/三点缩进过深
+            Column(Modifier.fillMaxWidth()) {
                 repeat(perPage) { row ->
                     val idx = page * perPage + row
                     if (idx < songs.size) {
@@ -472,23 +483,53 @@ private fun SongListRow(
         Box {
             Text("⋮", color = appSub(), fontSize = 18.sp,
                 modifier = Modifier.clickable { menuOpen = true }.padding(4.dp))
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(text = { Text(if (isPlaying && song.key == currentKey) "正在播放" else "立即播放") },
-                    onClick = { menuOpen = false; onPlay(song) })
-                DropdownMenuItem(text = { Text("下一首播放") },
-                    onClick = { menuOpen = false; onAddNext(song); android.widget.Toast.makeText(ctx, "已添加到下一首", android.widget.Toast.LENGTH_SHORT).show() })
-                DropdownMenuItem(text = { Text(if (isFav) "从资料库移除" else "添加到资料库") },
-                    onClick = {
-                        menuOpen = false
-                        com.peace.nativeapp.data.FavBridge.toggle(song)
-                        android.widget.Toast.makeText(ctx, if (isFav) "已从资料库移除" else "已添加到资料库", android.widget.Toast.LENGTH_SHORT).show()
-                    })
-                DropdownMenuItem(text = { Text("查看歌手") },
-                    onClick = { menuOpen = false; onArtist(song) })
-                DropdownMenuItem(text = { Text("分享") },
-                    onClick = { menuOpen = false; onShare(song) })
-            }
         }
+    }
+    if (menuOpen) {
+        SongMoreMenu(
+            song = song, isFav = isFav, isPlayingThis = isPlaying && song.key == currentKey,
+            onPlay = { menuOpen = false; onPlay(song) },
+            onAddNext = { menuOpen = false; onAddNext(song); android.widget.Toast.makeText(ctx, "已添加到下一首", android.widget.Toast.LENGTH_SHORT).show() },
+            onFav = { menuOpen = false; com.peace.nativeapp.data.FavBridge.toggle(song); android.widget.Toast.makeText(ctx, if (isFav) "已从资料库移除" else "已添加到资料库", android.widget.Toast.LENGTH_SHORT).show() },
+            onArtist = { menuOpen = false; onArtist(song) },
+            onShare = { menuOpen = false; onShare(song) },
+            onDismiss = { menuOpen = false }
+        )
+    }
+}
+
+/** SP 同款玻璃三点菜单：深色半透明圆角卡片 + 图标行，模态覆盖 */
+@Composable
+private fun SongMoreMenu(
+    song: Song, isFav: Boolean, isPlayingThis: Boolean,
+    onPlay: () -> Unit, onAddNext: () -> Unit, onFav: () -> Unit,
+    onArtist: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit
+) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(0.5f))
+        .clickable(enabled = true, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onDismiss() },
+        Alignment.Center) {
+        Column(
+            Modifier.width(260.dp).clip(RoundedCornerShape(18.dp))
+                .background(if (com.peace.nativeapp.theme.currentIsDark.value) Color(0xEE2C2C2E) else Color(0xF2FFFFFF))
+                .padding(vertical = 10.dp)
+        ) {
+            MenuItemRow(R.drawable.ic_apple_mp_play, if (isPlayingThis) "正在播放" else "立即播放", onPlay)
+            MenuItemRow(R.drawable.ic_next, "下一首播放", onAddNext)
+            MenuItemRow(R.drawable.ic_star, if (isFav) "从资料库移除" else "添加到资料库", onFav)
+            MenuItemRow(R.drawable.lib_artist, "前往艺人", onArtist)
+            MenuItemRow(R.drawable.menu_share, "分享歌曲", onShare)
+        }
+    }
+}
+
+@Composable
+private fun MenuItemRow(icon: Int, text: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 18.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Image(painterResource(icon), null, Modifier.size(20.dp),
+            colorFilter = ColorFilter.tint(appFg()))
+        Spacer(Modifier.width(14.dp))
+        Text(text, color = appFg(), fontSize = 15.sp)
     }
 }
 

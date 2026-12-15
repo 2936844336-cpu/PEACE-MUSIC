@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -282,12 +283,13 @@ fun HistoryPanel(
                     Text(song.artistText, color = Color.White.copy(0.6f), fontSize = 13.sp, maxLines = 1)
                 }
                     Image(painterResource(if (isFav) R.drawable.ic_nowplaying_favorited else R.drawable.ic_nowplaying_favorite), "收藏",
-                        Modifier.size(46.dp)
-                            .clickable { com.peace.nativeapp.data.FavBridge.toggle(song) }.padding(2.dp),
+                        Modifier.size(40.dp)
+                            .clickable { com.peace.nativeapp.data.FavBridge.toggle(song) },
                         colorFilter = ColorFilter.tint(Color.White))
                 Spacer(Modifier.width(10.dp))
                 Image(painterResource(R.drawable.ic_more_dots), "更多",
-                    Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(0.18f)).padding(9.dp),
+                    Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(0.12f))
+                        .clickable { /* 播放列表面板更多：暂无独立菜单 */ }.padding(10.dp),
                     colorFilter = ColorFilter.tint(Color.White))
             }
             Spacer(Modifier.height(18.dp))

@@ -577,7 +577,7 @@ private fun FavStar(on: Boolean, onClick: () -> Unit) {
     val scale by animateFloatAsState(if (on) 1.15f else 1f, label = "star")
     // 直接用 SP 播放页同款图标（自带半透明圆形底）：已收藏实心星 / 未收藏空心星
     Image(painterResource(if (on) R.drawable.ic_nowplaying_favorited else R.drawable.ic_nowplaying_favorite), "收藏",
-        Modifier.size(46.dp).clickable { haptic(); onClick() }.padding(2.dp)
+        Modifier.size(40.dp).clickable { haptic(); onClick() }
             .graphicsLayer { scaleX = scale; scaleY = scale },
         colorFilter = ColorFilter.tint(Color.White))
 }
@@ -585,9 +585,10 @@ private fun FavStar(on: Boolean, onClick: () -> Unit) {
 @Composable
 private fun CircleIcon(res: Int, desc: String, onClick: () -> Unit) {
     val tick = rememberTick()
+    // 播放页三点保持横排，圆底尺寸与收藏星(40dp)一致
     Image(painterResource(res), desc,
-        Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(0.16f))
-            .clickable { tick(); onClick() }.padding(9.dp),
+        Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(0.12f))
+            .clickable { tick(); onClick() }.padding(10.dp),
         colorFilter = ColorFilter.tint(Color.White))
 }
 

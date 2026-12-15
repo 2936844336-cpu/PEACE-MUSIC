@@ -31,7 +31,7 @@ fun PageMoreButton(onClick: () -> Unit) {
         Alignment.Center
     ) {
         Image(
-            painterResource(R.drawable.ic_more_dots), "更多",
+            painterResource(R.drawable.ic_more_dots_vert), "更多",
             Modifier.size(22.dp),
             colorFilter = ColorFilter.tint(com.peace.nativeapp.theme.appFg())
         )
