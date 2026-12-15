@@ -39,6 +39,11 @@ object AppSettings {
         get() = get("quality_badge", true)
         set(v) = put("quality_badge", v)
 
+    // 显示音质检测器（实时检测徽标）：关闭后只显示档位胶囊(带无损波浪图标、居中)，开启则档位+检测一起显示(隐藏图标)
+    var showQualityDetector: Boolean
+        get() = get("show_quality_detector", false)
+        set(v) = put("show_quality_detector", v)
+
     var mobileDownload: Boolean
         get() = get("mobile_download", true)
         set(v) = put("mobile_download", v)

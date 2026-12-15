@@ -617,13 +617,25 @@ private fun SeekRow(progress: Float, durationMs: Long, onSeek: (Float) -> Unit,
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         Text(formatTime((durationMs * shown).toLong()), color = Color.White.copy(0.55f), fontSize = 12.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             if (com.peace.nativeapp.data.AppSettings.qualityBadge) {
-                QualityChip(qualityShortName(currentLevel), onClick = if (enabled) onQualityClick else null)
-                // 实时音质检测徽标（网站同款：192kHz/24bit · FLAC）；检测中/失败时回退档位副标题
-                QualityChip(audioBadge.ifEmpty {
-                    QUALITY_OPTIONS.firstOrNull { it.key == currentLevel }?.sub?.replace("FLAC · ", "") ?: "FLAC"
-                })
+                val showDetector = com.peace.nativeapp.data.AppSettings.showQualityDetector
+                if (showDetector) {
+                    // 音质检测开启：档位 + 实时检测徽标一起显示（隐藏波浪图标）
+                    QualityChip(qualityShortName(currentLevel), onClick = if (enabled) onQualityClick else null)
+                    QualityChip(audioBadge.ifEmpty {
+                        QUALITY_OPTIONS.firstOrNull { it.key == currentLevel }?.sub?.replace("FLAC · ", "") ?: "FLAC"
+                    })
+                } else {
+                    // 音质检测关闭：单个胶囊居中；无损/Hi-Res/母带/沉浸环绕声带 SP 波浪图标，标准/高品无图标
+                    val hiQuality = currentLevel in setOf("lossless", "hires", "master", "atmos")
+                    if (hiQuality) {
+                        QualityChipWithIcon(qualityShortName(currentLevel), onClick = if (enabled) onQualityClick else null)
+                    } else {
+                        QualityChip(qualityShortName(currentLevel), onClick = if (enabled) onQualityClick else null)
+                    }
+                }
             }
         }
         Text("-" + formatTime((durationMs - (durationMs * shown).toLong()).coerceAtLeast(0)),
@@ -756,6 +768,23 @@ private fun QualityChip(text: String, onClick: (() -> Unit)? = null) {
         .padding(horizontal = 12.dp), Alignment.Center) {
         Text(text, color = Color.White.copy(0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
             letterSpacing = 0.5.sp, maxLines = 1)
+    }
+}
+
+/** 音质胶囊（带 SP 无损波浪图标）：音质检测关闭时使用，图标在左、档位文字在右 */
+@Composable
+private fun QualityChipWithIcon(text: String, onClick: (() -> Unit)? = null) {
+    Box(Modifier.height(22.dp).clip(RoundedCornerShape(percent = 50)).background(Color.White.copy(0.18f))
+        .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+        .padding(horizontal = 12.dp), Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Image(painterResource(R.drawable.ic_quality_lossless), "无损",
+                Modifier.height(9.dp).width(14.dp),
+                colorFilter = ColorFilter.tint(Color.White.copy(0.45f)))
+            Spacer(Modifier.width(5.dp))
+            Text(text, color = Color.White.copy(0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp, maxLines = 1)
+        }
     }
 }
 

@@ -331,7 +331,8 @@ private fun FmTurntableRail(
     val infiniteTransition = rememberInfiniteTransition(label = "fmSpin")
     val spin by infiniteTransition.animateFloat(
         initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(4500, easing = LinearEasing), RepeatMode.Restart),
+        // 缓慢匀速旋转（18 秒/圈），如真实唱机般自然，不刺眼
+        animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasing), RepeatMode.Restart),
         label = "fmSpinAngle"
     )
     // 波形节拍：0→1 循环，仅播放时驱动跳动

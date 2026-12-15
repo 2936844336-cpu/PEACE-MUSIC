@@ -143,6 +143,7 @@ fun SettingsScreen(
     var liquid by remember { mutableStateOf(AppSettings.liquidGlass) }
     var useSystemFont by remember { mutableStateOf(AppSettings.useSystemFont) }
     var qualityBadge by remember { mutableStateOf(AppSettings.qualityBadge) }
+    var showQualityDetector by remember { mutableStateOf(AppSettings.showQualityDetector) }
     var mobileDl by remember { mutableStateOf(AppSettings.mobileDownload) }
     var downloadOn by remember { mutableStateOf(AppSettings.downloadEnabled) }
     var autoPlay by remember { mutableStateOf(AppSettings.autoPlay) }
@@ -221,6 +222,9 @@ fun SettingsScreen(
                     fg, fg2) { showDefaultQuality = true }
                 ToggleRow("音质标识显示", "", qualityBadge, fg, fg2) {
                     qualityBadge = !qualityBadge; AppSettings.qualityBadge = qualityBadge
+                }
+                ToggleRow("显示音质检测器", "开=档位+实时检测一起显示；关=只显示无损波浪图标+音质(居中)", showQualityDetector, fg, fg2) {
+                    showQualityDetector = !showQualityDetector; AppSettings.showQualityDetector = showQualityDetector
                 }
                 ToggleRow("智能音效", "按歌曲曲风自动匹配 EQ", smartEq, fg, fg2) {
                     smartEq = !smartEq; AppSettings.smartEq = smartEq
