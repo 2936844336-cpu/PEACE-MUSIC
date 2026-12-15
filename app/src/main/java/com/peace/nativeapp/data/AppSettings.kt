@@ -181,6 +181,11 @@ object AppSettings {
         get() = get("lock_screen_lyric", false)
         set(v) = put("lock_screen_lyric", v)
 
+    // 下载功能总开关：默认隐藏（关闭）。仅管理员 2936844336 可通过隐藏入口开启。
+    var downloadEnabled: Boolean
+        get() = get("download_enabled", false)
+        set(v) = put("download_enabled", v)
+
     private fun getInt(key: String, def: Int) = sp?.getInt(key, def) ?: def
     private fun putInt(key: String, value: Int) { sp?.edit()?.putInt(key, value)?.apply() }
     private fun getFloat(key: String, def: Float) = sp?.getFloat(key, def) ?: def

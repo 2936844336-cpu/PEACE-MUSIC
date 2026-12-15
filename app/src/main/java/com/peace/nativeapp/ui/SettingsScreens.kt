@@ -144,6 +144,7 @@ fun SettingsScreen(
     var useSystemFont by remember { mutableStateOf(AppSettings.useSystemFont) }
     var qualityBadge by remember { mutableStateOf(AppSettings.qualityBadge) }
     var mobileDl by remember { mutableStateOf(AppSettings.mobileDownload) }
+    var downloadOn by remember { mutableStateOf(AppSettings.downloadEnabled) }
     var autoPlay by remember { mutableStateOf(AppSettings.autoPlay) }
     var smartEq by remember { mutableStateOf(AppSettings.smartEq) }
     var forceCloudRomaji by remember { mutableStateOf(AppSettings.forceCloudRomaji) }
@@ -236,6 +237,12 @@ fun SettingsScreen(
 
             SectionLabel("下载", fg2)
             GroupCard(card) {
+                // 管理员后门：仅账号 2936844336 可见，控制播放器菜单里的"下载歌曲"入口显隐
+                if (me.username == "2936844336" || me.isRoot) {
+                    ToggleRow("下载功能（管理员）", "开启后所有用户播放页显示下载入口", downloadOn, fg, fg2) {
+                        downloadOn = !downloadOn; AppSettings.downloadEnabled = downloadOn
+                    }
+                }
                 ToggleRow("允许按流量下载", "", mobileDl, fg, fg2) {
                     mobileDl = !mobileDl; AppSettings.mobileDownload = mobileDl
                 }

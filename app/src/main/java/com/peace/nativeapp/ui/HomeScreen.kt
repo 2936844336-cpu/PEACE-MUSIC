@@ -13,8 +13,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +72,10 @@ fun HomeScreen(
     onOpenSection: (String, List<Song>) -> Unit = { _, _ -> },
     onOpenRadio: (String, List<Song>) -> Unit = { _, _ -> },
     onOpenPlaylist: (Playlist) -> Unit = {},
+    onTogglePlay: () -> Unit = {},
+    onAddNext: (Song) -> Unit = {},
+    onArtist: (Song) -> Unit = {},
+    onShare: (Song) -> Unit = {},
     onMore: () -> Unit = {},
     currentKey: String = "",
     isPlaying: Boolean = false,
@@ -119,12 +129,12 @@ fun HomeScreen(
 
             // ===== 2. 私人电台：旋转唱片转盘 + 玻璃叠层 + 滑动切歌（对齐 SP）=====
             item { SectionHead("私人电台", onOpenRadio, "私人电台", fmPool) }
-            item { FmTurntableRail(fmPool, charts, hot, favorites, onPlayList) }
+            item { FmTurntableRail(fmPool, charts, hot, favorites, onPlayList, currentKey, isPlaying, onTogglePlay) }
 
             // ===== 3. 每日推荐：分页竖列表（每页4首，左右滑动切换，对齐 SP）=====
             if (daily.isNotEmpty()) {
                 item { SectionHead("每日推荐", onOpenSection, "每日推荐", daily) }
-                item { DailyPagedList(daily, onPlay) }
+                item { DailyPagedList(daily, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying) }
             }
 
             // ===== 4. 小众宝藏佳作：图文故事卡横滑 =====
@@ -152,13 +162,13 @@ fun HomeScreen(
             // ===== 6. 新歌精选：竖列表 =====
             if (newSongList.isNotEmpty()) {
                 item { SectionHead("新歌精选", onOpenSection, "新歌精选", newSongList) }
-                itemsIndexed(newSongList.take(8)) { i, song -> SongListRow(song, i + 1, onPlay) }
+                itemsIndexed(newSongList.take(8)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying) }
             }
 
             // ===== 7. 本周新发行：竖列表 =====
             if (newAlbumList.isNotEmpty()) {
                 item { SectionHead("本周新发行", onOpenSection, "本周新发行", newAlbumList) }
-                itemsIndexed(newAlbumList.take(6)) { i, song -> SongListRow(song, i + 1, onPlay) }
+                itemsIndexed(newAlbumList.take(6)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying) }
             }
 
             // ===== 8. 排行榜：纯色渐变方块横滑 =====
@@ -186,7 +196,7 @@ fun HomeScreen(
             // ===== 最近播放（追加）=====
             if (history.isNotEmpty()) {
                 item { SectionHead("最近播放", onOpenSection, "最近播放", history) }
-                itemsIndexed(history.take(6)) { i, song -> SongListRow(song, i + 1, onPlay) }
+                itemsIndexed(history.take(6)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying) }
             }
         }
     }
@@ -246,7 +256,8 @@ private fun VipCard(song: Song, onPlay: (Song) -> Unit) {
 @Composable
 private fun FmTurntableRail(
     fmPool: List<Song>, charts: List<HomeChart>, hot: List<Song>, favorites: List<Song>,
-    onPlayList: (List<Song>, Song) -> Unit
+    onPlayList: (List<Song>, Song) -> Unit,
+    currentKey: String, isPlaying: Boolean, onTogglePlay: () -> Unit
 ) {
     val stations = listOf(
         Triple("私人电台", fmPool.ifEmpty { hot }, "♡"),
@@ -256,6 +267,9 @@ private fun FmTurntableRail(
         Triple("私人漫游", (favorites + hot).distinctBy { it.key }, "∞")
     )
     val pagerState = rememberPagerState(pageCount = { stations.size })
+    // 唱片只在"当前页歌曲正在播放"时旋转
+    val pageSong = stations.getOrNull(pagerState.currentPage)?.second?.getOrNull(0)
+    val pageIsPlaying = isPlaying && pageSong != null && pageSong.key == currentKey
     val infiniteTransition = rememberInfiniteTransition(label = "fmSpin")
     val spin by infiniteTransition.animateFloat(
         initialValue = 0f, targetValue = 360f,
@@ -278,9 +292,9 @@ private fun FmTurntableRail(
                     listOf(Color(0xFF4A4030), Color(0xFF2C261C))
                 )[page % 3]))
                 .clickable { if (song != null) onPlayList(pool, song) }) {
-                // 旋转唱片（右侧露出一半）
+                // 旋转唱片（右侧露出一半）：仅当前页歌曲播放时旋转
                 Box(Modifier.size(180.dp).align(Alignment.CenterEnd).offset(x = 40.dp)
-                    .graphicsLayer { rotationZ = spin }
+                    .graphicsLayer { rotationZ = if (pageIsPlaying) spin else 0f }
                     .clip(CircleShape)
                     .background(Color(0xFF111111))) {
                     AsyncImage(
@@ -313,9 +327,20 @@ private fun FmTurntableRail(
                         }
                     }
                 }
+                // 播放按钮：当前页歌曲正在播放 → 显示暂停图标、点击切播放/暂停；否则显示播放
                 Box(Modifier.size(42.dp).clip(CircleShape).background(Color.White)
-                    .align(Alignment.BottomEnd).padding(8.dp), Alignment.Center) {
-                    Text("▶", color = Color(0xFF1A1A1A), fontSize = 17.sp)
+                    .align(Alignment.BottomEnd).padding(10.dp).clickable {
+                        if (pageIsPlaying) onTogglePlay()
+                        else if (song != null) onPlayList(pool, song)
+                    }, Alignment.Center) {
+                    if (pageIsPlaying) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Box(Modifier.size(width = 4.dp, height = 16.dp).background(Color(0xFF1A1A1A)))
+                            Box(Modifier.size(width = 4.dp, height = 16.dp).background(Color(0xFF1A1A1A)))
+                        }
+                    } else {
+                        Text("▶", color = Color(0xFF1A1A1A), fontSize = 17.sp)
+                    }
                 }
             }
         }
@@ -386,7 +411,11 @@ private fun FmRoundStation(name: String, pool: List<Song>, onPlayList: (List<Son
 
 /** 每日推荐分页竖列表：每页4首，HorizontalPager 左右滑动切换（对齐 SP DiscoveryPagedSongColumns） */
 @Composable
-private fun DailyPagedList(songs: List<Song>, onPlay: (Song) -> Unit) {
+private fun DailyPagedList(
+    songs: List<Song>, onPlay: (Song) -> Unit,
+    onAddNext: (Song) -> Unit, onArtist: (Song) -> Unit, onShare: (Song) -> Unit,
+    currentKey: String, isPlaying: Boolean
+) {
     val perPage = 4
     val pageCount = (songs.size + perPage - 1) / perPage
     if (pageCount == 0) return
@@ -394,14 +423,14 @@ private fun DailyPagedList(songs: List<Song>, onPlay: (Song) -> Unit) {
     Column {
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxWidth().height(64.dp * perPage),
+            modifier = Modifier.fillMaxWidth().height(74.dp * perPage),
             verticalAlignment = Alignment.Top
         ) { page ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                 repeat(perPage) { row ->
                     val idx = page * perPage + row
                     if (idx < songs.size) {
-                        SongListRow(songs[idx], idx + 1, onPlay)
+                        SongListRow(songs[idx], idx + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying)
                         if (row < perPage - 1 && idx + 1 < songs.size) {
                             Box(Modifier.fillMaxWidth().padding(start = 64.dp).height(0.5.dp).background(Color(0x1AFFFFFF)))
                         }
@@ -420,9 +449,17 @@ private fun DailyPagedList(songs: List<Song>, onPlay: (Song) -> Unit) {
     }
 }
 
-/** 竖列表行：小方封面 + 歌名 + 歌手 + ⋮ */
+/** 竖列表行：小方封面 + 歌名 + 歌手 + ⋮（三点菜单） */
 @Composable
-private fun SongListRow(song: Song, index: Int, onPlay: (Song) -> Unit) {
+private fun SongListRow(
+    song: Song, index: Int, onPlay: (Song) -> Unit,
+    onAddNext: (Song) -> Unit, onArtist: (Song) -> Unit, onShare: (Song) -> Unit,
+    currentKey: String, isPlaying: Boolean
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val favKeys by com.peace.nativeapp.data.FavBridge.keys.collectAsState()
+    val isFav = favKeys.contains(song.key)
     Row(Modifier.fillMaxWidth().clickable { onPlay(song) }.padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Cover(song, 52.dp, 6.dp)
@@ -432,7 +469,26 @@ private fun SongListRow(song: Song, index: Int, onPlay: (Song) -> Unit) {
             Spacer(Modifier.height(3.dp))
             Text(song.artistText, color = appSub(), fontSize = 12.sp, maxLines = 1)
         }
-        Text("⋮", color = appSub(), fontSize = 18.sp)
+        Box {
+            Text("⋮", color = appSub(), fontSize = 18.sp,
+                modifier = Modifier.clickable { menuOpen = true }.padding(4.dp))
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(text = { Text(if (isPlaying && song.key == currentKey) "正在播放" else "立即播放") },
+                    onClick = { menuOpen = false; onPlay(song) })
+                DropdownMenuItem(text = { Text("下一首播放") },
+                    onClick = { menuOpen = false; onAddNext(song); android.widget.Toast.makeText(ctx, "已添加到下一首", android.widget.Toast.LENGTH_SHORT).show() })
+                DropdownMenuItem(text = { Text(if (isFav) "从资料库移除" else "添加到资料库") },
+                    onClick = {
+                        menuOpen = false
+                        com.peace.nativeapp.data.FavBridge.toggle(song)
+                        android.widget.Toast.makeText(ctx, if (isFav) "已从资料库移除" else "已添加到资料库", android.widget.Toast.LENGTH_SHORT).show()
+                    })
+                DropdownMenuItem(text = { Text("查看歌手") },
+                    onClick = { menuOpen = false; onArtist(song) })
+                DropdownMenuItem(text = { Text("分享") },
+                    onClick = { menuOpen = false; onShare(song) })
+            }
+        }
     }
 }
 

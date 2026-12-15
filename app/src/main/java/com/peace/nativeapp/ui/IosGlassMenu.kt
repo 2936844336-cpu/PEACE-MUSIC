@@ -265,6 +265,7 @@ fun PlayerMoreMenu(
     onShare: () -> Unit,
     onDownload: () -> Unit,
     onDismiss: () -> Unit,
+    showDownload: Boolean = false,
 ) {
     var sub by remember { mutableStateOf<PlayMenu>(PlayMenu.Main) }
 
@@ -307,7 +308,7 @@ fun PlayerMoreMenu(
                         MenuRow(iconRes = R.drawable.lib_album, text = "前往该歌曲专辑", onClick = onAlbum)
                         MenuRow(iconRes = R.drawable.ic_star, text = "添加到资料库", onClick = onAddPlaylist)
                         MenuRow(iconRes = R.drawable.menu_share, text = "分享歌曲", onClick = onShare)
-                        MenuRow(iconRes = R.drawable.menu_download, text = "下载歌曲", onClick = onDownload)
+                        if (showDownload) MenuRow(iconRes = R.drawable.menu_download, text = "下载歌曲", onClick = onDownload)
                         MenuRow(iconRes = R.drawable.menu_quality, text = "音质",
                             value = qualityShortName(currentLevel) + " ›", onClick = onQuality)
                         MenuRow(iconRes = R.drawable.menu_sfx, text = "音效",

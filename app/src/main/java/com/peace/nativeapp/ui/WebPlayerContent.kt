@@ -334,6 +334,7 @@ fun WebPlayerContent(
                 },
                 onDownload = { showMenu = false; showDownload = true },
                 onDismiss = { showMenu = false },
+                showDownload = com.peace.nativeapp.data.AppSettings.downloadEnabled,
             )
         }
         if (showLyricMenu) {
