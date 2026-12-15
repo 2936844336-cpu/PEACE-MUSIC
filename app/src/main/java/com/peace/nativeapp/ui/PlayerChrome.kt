@@ -232,9 +232,9 @@ fun PlayerChrome(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        // 展开态也留左右边距：对齐 SP/Apple Music，mini 明显比 dock 窄
-                        .padding(horizontal = lerp(20f, 54f, cp).dp)
-                        // 迷你播放器高度统一 48dp（展开/折叠一致），折叠圆钮也 48dp → 三者齐平
+                        // 展开态 mini 与 dock 等宽（padding 0）；折叠态收窄到两圆钮中间
+                        .padding(horizontal = lerp(0f, 54f, cp).dp)
+                        // 迷你播放器高度 48dp（比 dock 矮），折叠态同高 → 与 48dp 圆钮齐平
                         .height(48.dp)
                         .onGloballyPositioned { c ->
                             val p = c.positionInWindow()
@@ -279,7 +279,7 @@ fun PlayerChrome(
                 selectedIndex = { selected },
                 onCompactSelected = { idx -> chromeState.setCollapsed(false); onTab(idx) },
                 expandedNavigationBounds = { navBounds },
-                compactButtonSize = 48.dp,
+                compactButtonSize = 44.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -292,7 +292,7 @@ fun PlayerChrome(
 }
 
 /**
- * 折叠态胶囊 mini：46dp 高（与两端圆钮直径一致 → 三者齐平）。
+ * 折叠态胶囊 mini：44dp 高（与两端圆钮直径一致 → 三者齐平）。
  * 封面固定正方形 Crop 不压扁；歌名 basicMarquee 滚动显示不全；右侧小播放钮。
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -316,7 +316,7 @@ private fun CompactMiniCapsule(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(44.dp)
             .pointerInput(sheet, onOpen) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { _, dy -> if (dy < 0f) sheet?.dragBy(-dy / 1400f) },
@@ -334,14 +334,14 @@ private fun CompactMiniCapsule(
             .then(Modifier.ios27GlassEdge(shape = { Capsule() }, drawSurfaceShading = true))
             .clickable { tick(); if (song != null) onOpen() else onEmpty() }
     ) {
-        Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            // 封面：固定 34dp 正方形，Crop 不变形，离左边框留 12dp 不贴边
+        Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 封面：固定 30dp 正方形，Crop 不变形，离左边框留 14dp 不贴边
             if (song != null && song.cover.isNotEmpty()) {
                 AsyncImage(model = ApiClient.imageUrl(song.cover), contentDescription = "封面",
-                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop,
                     placeholder = painterResource(R.mipmap.ic_launcher), error = painterResource(R.mipmap.ic_launcher))
             } else {
-                Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF2A2A30)),
+                Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF2A2A30)),
                     contentAlignment = Alignment.Center) {
                     Image(painterResource(R.drawable.ic_apple_mp_play), "音乐",
                         Modifier.size(20.dp), colorFilter = ColorFilter.tint(Color(0xFF8A8A90)))
@@ -359,7 +359,7 @@ private fun CompactMiniCapsule(
             }
             Spacer(Modifier.width(4.dp))
             Image(painterResource(if (playing) R.drawable.ic_apple_mp_pause else R.drawable.ic_apple_mp_play),
-                "播放", Modifier.size(26.dp).clickable { haptic(); if (song != null) onTogglePlay() else onEmpty() },
+                "播放", Modifier.size(22.dp).clickable { haptic(); if (song != null) onTogglePlay() else onEmpty() },
                 colorFilter = ColorFilter.tint(Color.White))
         }
     }
