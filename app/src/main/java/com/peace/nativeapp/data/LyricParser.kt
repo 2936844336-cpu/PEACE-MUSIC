@@ -94,18 +94,28 @@ object LyricParser {
                 if (best != null) line.copy(translation = best!!.second) else line
             }
         }
-        // 音译时间轴（QQ roma QRC：[行起ms,持续ms]字(起,持续)字(...)...），
-        // 提取每行纯发音文本（去掉时间戳/字级括号），按时间就近挂到对应行 phonetic。
-        if (roma.isNotBlank() && lines.isNotEmpty()) {
-            val pl = parsePhonetic(roma)
-            lines = lines.map { line ->
-                var best: Pair<Long, String>? = null
-                var bestDiff = 900L
-                for ((t, txt) in pl) {
-                    val d = kotlin.math.abs(t - line.startMs)
-                    if (d < bestDiff) { bestDiff = d; best = t to txt }
+        // 音译：日语歌用【本地假名→罗马音转换】（100% 可靠，不依赖服务器 roma 字段）；
+        // 粤语/其他非假名歌用服务器 roma（客户端拿得到就用，拿不到也不影响日语歌）。
+        if (lines.isNotEmpty()) {
+            // 先把服务器 roma 按时间挂上（粤语拼音等）
+            if (roma.isNotBlank()) {
+                val pl = parsePhonetic(roma)
+                lines = lines.map { line ->
+                    var best: Pair<Long, String>? = null
+                    var bestDiff = 900L
+                    for ((t, txt) in pl) {
+                        val d = kotlin.math.abs(t - line.startMs)
+                        if (d < bestDiff) { bestDiff = d; best = t to txt }
+                    }
+                    if (best != null) line.copy(phonetic = best!!.second) else line
                 }
-                if (best != null) line.copy(phonetic = best!!.second) else line
+            }
+            // 日语行：本地转换覆盖（假名→罗马音）。去掉行内标注符号后转换。
+            lines = lines.map { line ->
+                if (RomajiConverter.hasKana(line.text)) {
+                    val local = RomajiConverter.convert(line.text)
+                    if (local.isNotBlank()) line.copy(phonetic = local) else line
+                } else line
             }
         }
         return lines
