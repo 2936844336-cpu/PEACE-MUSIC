@@ -117,9 +117,12 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         com.peace.nativeapp.data.FavBridge.onToggle = { song -> vm.toggleFavorite(song) }
-        com.peace.nativeapp.ui.NavBridge.onOpenArtist = { name, platform -> vm.openArtist(name, platform) }
+        com.peace.nativeapp.ui.NavBridge.onOpenArtist = { name, platform ->
+            // 从播放页点歌手：先收起全屏播放页，艺人页在 dock 之下正常弹出
+            vm.closePlayer(); vm.openArtist(name, platform)
+        }
         com.peace.nativeapp.ui.NavBridge.onOpenAlbum = { s ->
-            vm.openAlbum(s.album, s.artistText, s.platform, s.albumId ?: "")
+            vm.closePlayer(); vm.openAlbum(s.album, s.artistText, s.platform, s.albumId ?: "")
         }
         com.peace.nativeapp.ui.NavBridge.onAddSimilar = { vm.addSimilar() }
         com.peace.nativeapp.ui.NavBridge.onPlaySong = { song, list ->
@@ -334,8 +337,9 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             )
         }
 
-        // 关于 / 致谢：与账号页同层渲染（在 dock/mini 之下），dock 与迷你播放器常驻显示
-        if (showAbout && !showAccount && !showSettings) {
+        // 关于 / 致谢：与账号页同层渲染（在 dock/mini 之下），dock 与迷你播放器常驻显示。
+        // 三级页直接覆盖弹出：去掉 !showSettings，点关于立即显示、盖在设置页之上。
+        if (showAbout && !showAccount) {
             com.peace.nativeapp.ui.AboutPage(
                 onBack = { showAbout = false },
                 onAck = { showAck = true },
@@ -346,51 +350,10 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             }
         }
 
+        // ===== 所有二级页统一渲染在 dock/mini 之下（与账号页同层）：dock 与迷你播放器常驻 =====
 
-
-        }
-
-
-
-        // 底部 chrome：mini + dock 折叠 + 播放页共享元素形变（常驻显示）
-        if (true) {
-        PlayerChrome(
-                song = currentSong,
-                playing = playing,
-                activeView = currentView,
-                backdrop = backdrop,
-                playerOpen = playerVisible,
-                chromeState = chromeState,
-                onTab = { idx ->
-                    com.peace.nativeapp.ui.Haptics.click(appCtx)
-                    vm.closeDetail(); vm.setView(TABS[idx])
-                },
-                onOpenPlayer = { vm.openPlayer() },
-                onClosePlayer = { vm.closePlayer() },
-                onTogglePlay = { vm.togglePlay() },
-                onNext = { vm.nextSong() },
-                onPrev = { vm.prevSong() },
-                queue = playerQueue.ifEmpty { (favorites + history).distinctBy { it.key } },
-                progress = playProgress,
-                durationMs = playerDur,
-                onSeek = { vm.seekTo(it) },
-                lyrics = lyrics,
-                onReorder = { from, to -> vm.moveQueueItem(from, to) },
-                qualityLevel = qualityLevel,
-                lyricSize = lyricSize,
-                onQualityChange = { lv -> vm.changeQuality(lv) },
-                onLyricSizeChange = { sz -> vm.setLyricSize(sz) },
-                onSpeedChange = { sp -> vm.setSpeed(sp) },
-                onSleep = { min -> vm.setSleep(min) },
-                onEqChange = { p -> vm.setEq(p) },
-                audioBadge = audioBadge
-            )
-        }
-
-        // 艺人页 / 专辑页：盖在播放页上层直接弹出（从播放页点歌手名/专辑时无需先返回）
-        // 渲染在 PlayerChrome 之后 → Z 序在上，且不限制 !playerVisible
-        if (artistPage != null) {
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(0.55f)))
+        // 艺人页 / 专辑页：不再盖在播放页之上。打开时先收起播放页，二级页在 dock 之下显示。
+        if (artistPage != null && !playerVisible) {
             com.peace.nativeapp.ui.ArtistPage(
                 name = artistPage!!.first, songs = artistPage!!.second,
                 onBack = { vm.closeArtist() },
@@ -400,8 +363,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                 onShare = {}
             )
         }
-        if (albumPage != null) {
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(0.55f)))
+        if (albumPage != null && !playerVisible) {
             com.peace.nativeapp.ui.AlbumPage(
                 albumName = albumPage!!.first, artist = albumPage!!.second, songs = albumPage!!.third,
                 onBack = { vm.closeAlbum() },
@@ -411,23 +373,15 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             )
         }
 
-
-
-        // 二级页（列表/资料库）：渲染在 dock 之上，确保点击立即可见、不被 dock 盖住成底层。
-        // 二级页：anra 风格淡入 + 轻微右滑入，底页盖半透明黑幕
+        // 列表二级页：淡入 + 轻微右滑入
         if (detail != null && !playerVisible) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = true,
                 enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(240)) +
-                    slideInHorizontally(
-                        animationSpec = androidx.compose.animation.core.tween(260)
-                    ) { it / 14 },
+                    slideInHorizontally(animationSpec = androidx.compose.animation.core.tween(260)) { it / 14 },
                 exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(180)) +
-                    slideOutHorizontally(
-                        animationSpec = androidx.compose.animation.core.tween(200)
-                    ) { it / 14 }
+                    slideOutHorizontally(animationSpec = androidx.compose.animation.core.tween(200)) { it / 14 }
             ) {
-                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(0.45f)).clickable(enabled = true) {})
                 ListPageScreen(
                     title = detail!!.first, subtitle = detail!!.second,
                     songs = if (sortNewestFirst) detail!!.third else detail!!.third.reversed(),
@@ -438,21 +392,14 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             }
         }
 
-        // 资料库专用二级页：SP 风格柔和淡入 + 轻微缩放（无位移无回弹）
+        // 资料库专用二级页：柔和淡入 + 轻微缩放
         androidx.compose.animation.AnimatedVisibility(
             visible = libPage != null && !playerVisible,
             enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(220)) +
-                androidx.compose.animation.scaleIn(
-                    animationSpec = androidx.compose.animation.core.tween(260),
-                    initialScale = 0.97f
-                ),
+                androidx.compose.animation.scaleIn(animationSpec = androidx.compose.animation.core.tween(260), initialScale = 0.97f),
             exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(160)) +
-                androidx.compose.animation.scaleOut(
-                    animationSpec = androidx.compose.animation.core.tween(180),
-                    targetScale = 0.98f
-                )
+                androidx.compose.animation.scaleOut(animationSpec = androidx.compose.animation.core.tween(180), targetScale = 0.98f)
         ) {
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(0.45f)).clickable(enabled = true) {})
             when (libPage) {
                     "playlists" -> MyPlaylistsScreen(
                         playlists = playlists, onBack = { vm.closeLibPage() },
@@ -497,6 +444,62 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     )
             }
         }
+
+        }
+
+
+
+        // 底部 chrome：mini + dock 折叠 + 播放页共享元素形变（常驻显示）
+        if (true) {
+        PlayerChrome(
+                song = currentSong,
+                playing = playing,
+                activeView = currentView,
+                backdrop = backdrop,
+                playerOpen = playerVisible,
+                chromeState = chromeState,
+                onTab = { idx ->
+                    // dock tab 优先级最高：强制清空所有二级/三级页与弹层，直接切到目标一级页
+                    com.peace.nativeapp.ui.Haptics.click(appCtx)
+                    showSettings = false
+                    showAccount = false
+                    showAbout = false
+                    showAck = false
+                    showSearchPage = false
+                    showMore = false
+                    showBackgroundGuide = false
+                    showImport = false
+                    updateInfo = null
+                    vm.closeDetail()
+                    vm.closeLibPage()
+                    vm.closeArtist()
+                    vm.closeAlbum()
+                    vm.closePlayer()
+                    vm.setView(TABS[idx])
+                },
+                onOpenPlayer = { vm.openPlayer() },
+                onClosePlayer = { vm.closePlayer() },
+                onTogglePlay = { vm.togglePlay() },
+                onNext = { vm.nextSong() },
+                onPrev = { vm.prevSong() },
+                queue = playerQueue.ifEmpty { (favorites + history).distinctBy { it.key } },
+                progress = playProgress,
+                durationMs = playerDur,
+                onSeek = { vm.seekTo(it) },
+                lyrics = lyrics,
+                onReorder = { from, to -> vm.moveQueueItem(from, to) },
+                qualityLevel = qualityLevel,
+                lyricSize = lyricSize,
+                onQualityChange = { lv -> vm.changeQuality(lv) },
+                onLyricSizeChange = { sz -> vm.setLyricSize(sz) },
+                onSpeedChange = { sp -> vm.setSpeed(sp) },
+                onSleep = { min -> vm.setSleep(min) },
+                onEqChange = { p -> vm.setEq(p) },
+                audioBadge = audioBadge
+            )
+        }
+
+        // 二级页已统一移到 dock/mini 之下（见 backdrop 采集层内），dock 与迷你播放器常驻显示。
 
         // 三点菜单 / 设置 / 账户
         if (showMore && !showSettings && !showAccount) {

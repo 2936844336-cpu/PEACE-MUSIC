@@ -145,14 +145,12 @@ fun WebPlayerContent(
         if (showMenu) Haptics.click(menuCtx)
     }
 
-    // 网页端 np-bg2: linear-gradient(180deg, c1 0%, c1 52%, c2 100%) + ::after 暗化遮罩
+    // 取色器取出的主色铺满全屏：不写死 endY，按组件实际高度渐变到底，避免底部出现纯 c2 深色边带
     Box(Modifier.fillMaxSize().background(
-        Brush.verticalGradient(listOf(c1, c1, c2), startY = 0f, endY = 2400f)
+        Brush.verticalGradient(listOf(c1, c1, c2))
     )) {
-        // .np-bg2::after — 全屏加暗，保证白字在任意取色下清晰
-        Box(Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(
-                Color.Black.copy(0.20f), Color.Black.copy(0.12f), Color.Black.copy(0.46f)))))
+        // 全屏均匀加暗，保证白字在任意取色下清晰；不做上中下分段，避免顶部/底部出现不同颜色的边
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(0.22f)))
         // #nowplaying 容器：与播放列表面板同一水平线（去掉多余的顶部占位）
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 22.dp)
             .padding(top = 14.dp, bottom = 8.dp)) {

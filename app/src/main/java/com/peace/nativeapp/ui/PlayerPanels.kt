@@ -49,9 +49,9 @@ import com.peace.nativeapp.data.ApiClient
 import com.peace.nativeapp.data.Comment
 import com.peace.nativeapp.data.Song
 
-/** 取色纯色渐变背景（网页端 linear-gradient 180deg c1 0% c1 52% c2 100%） */
+/** 取色渐变背景：按组件实际高度铺满到底，避免写死像素导致底部出现纯 c2 深色边带 */
 private fun coverGradient(c1: Color, c2: Color) =
-    Brush.verticalGradient(listOf(c1, c1, c2), startY = 0f, endY = 2400f)
+    Brush.verticalGradient(listOf(c1, c1, c2))
 
 /** 通用底部弹层容器：半透明遮罩 + 圆角面板 + 顶部把手（取色渐变背景） */
 @Composable
