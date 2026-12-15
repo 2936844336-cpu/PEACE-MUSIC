@@ -272,7 +272,7 @@ private fun FmTurntableRail(
     val infiniteTransition = rememberInfiniteTransition(label = "fmSpin")
     val spin by infiniteTransition.animateFloat(
         initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(4500, easing = LinearEasing), RepeatMode.Restart),
         label = "fmSpinAngle"
     )
     // 波形节拍：0→1 循环，仅播放时驱动跳动
@@ -302,9 +302,10 @@ private fun FmTurntableRail(
                     listOf(Color(0xFF4A4030), Color(0xFF2C261C))
                 )[page % 3]))
                 .clickable { if (song != null) { onSelectStation(page); onPlayList(pool, song) } }) {
-                // 旋转唱片（右侧露出一半）：仅当前页歌曲播放时旋转
+                // 旋转唱片（右侧露出一半）：播放中持续旋转，组合期读 spin 保证逐帧订阅
+                val rotation = if (pageIsPlaying) spin else 0f
                 Box(Modifier.size(180.dp).align(Alignment.CenterEnd).offset(x = 40.dp)
-                    .graphicsLayer { rotationZ = if (pageIsPlaying) spin else 0f }
+                    .graphicsLayer { rotationZ = rotation }
                     .clip(CircleShape)
                     .background(Color(0xFF111111))) {
                     AsyncImage(
@@ -312,6 +313,11 @@ private fun FmTurntableRail(
                         contentDescription = null, modifier = Modifier.fillMaxSize().clip(CircleShape),
                         contentScale = ContentScale.Crop, error = painterResource(R.mipmap.ic_launcher)
                     )
+                    // 不对称高光弧：旋转时一眼可见
+                    Box(Modifier.matchParentSize().clip(CircleShape).background(
+                        Brush.sweepGradient(listOf(
+                            Color.Transparent, Color(0x22FFFFFF), Color.Transparent, Color(0x11000000), Color.Transparent))))
+                    // 中心轴
                     Box(Modifier.size(46.dp).clip(CircleShape).background(Color(0x33000000))
                         .align(Alignment.Center), Alignment.Center) {
                         Box(Modifier.size(14.dp).clip(CircleShape).background(Color(0xCCFFFFFF)))
