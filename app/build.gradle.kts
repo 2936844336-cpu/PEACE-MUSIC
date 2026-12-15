@@ -9,8 +9,8 @@ android {
         applicationId = "com.peace.music.nativeapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 343
-        versionName = "15.10.26-native"
+        versionCode = 344
+        versionName = "15.10.27-native"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

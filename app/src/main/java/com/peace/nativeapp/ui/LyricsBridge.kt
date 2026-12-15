@@ -30,13 +30,10 @@ fun List<LyricLine>.toSyncedLyrics(
                     ?: (lineStart + 5000)
             }
 
-            // 译文走 translation 通道（样式正确、已验证能显示）；
-            // 罗马音内嵌到主行末尾作为独立 syllable（库 phonetic 通道在本项目不渲染，
-            // 而主行渲染是确定工作的），languageTag="romaji" 让库按拉丁文字 profile 处理。
-            val romajiTail = if (showPhonetic && line.phonetic.isNotBlank()) "\n♪ " + line.phonetic else ""
+            // 主歌词逐字音节：保持原文，不掺杂任何罗马音（库的逐字渲染会忽略 syllable 内的 \n）
             val syllables = if (line.words.isNotEmpty()) {
                 var cursor = lineStart
-                val ws = line.words.map { w ->
+                line.words.map { w ->
                     val s = w.startMs.coerceAtLeast(cursor)
                     val e = (w.startMs + w.durationMs).coerceAtLeast(s)
                     val syllable = KaraokeSyllable(
@@ -45,20 +42,25 @@ fun List<LyricLine>.toSyncedLyrics(
                     )
                     cursor = e
                     syllable
-                }.toMutableList()
-                if (romajiTail.isNotEmpty()) {
-                    ws.add(KaraokeSyllable(romajiTail,
-                        (lineEnd - 1).coerceAtLeast(lineStart).toInt(), lineEnd.toInt(), null, "romaji"))
                 }
-                ws.toList()
             } else {
                 listOf(
-                    KaraokeSyllable(line.text + romajiTail, lineStart.toInt(), lineEnd.toInt(), null,
-                        if (line.text.any { it.code in 0x4e00..0x9fff }) "zh-Hans" else "en")
+                    KaraokeSyllable(
+                        line.text, lineStart.toInt(), lineEnd.toInt(), null,
+                        if (line.text.any { it.code in 0x4e00..0x9fff }) "zh-Hans" else "en",
+                    )
                 )
             }
 
-            val sub = if (showTranslation && line.translation.isNotBlank()) line.translation else null
+            // 副行走 translation 通道（这是本项目唯一确定能渲染的副行通道）。
+            // 关键：库对 translation 里的 \n 只渲染第一行，所以罗马音和译文必须在【同一行】。
+            // 顺序：译文在前、罗马音在后（对齐 SP：译文/音译同时显示），用 · 分隔。
+            // 开关：翻译开→译文(·罗马音)；翻译关→只罗马音。罗马音显示不受 showPhonetic 开关影响，
+            // 只要关掉翻译就一定能看到罗马音（用户的操作心智）。
+            val parts = mutableListOf<String>()
+            if (showTranslation && line.translation.isNotBlank()) parts.add(line.translation)
+            if (line.phonetic.isNotBlank()) parts.add("♪ " + line.phonetic)
+            val sub = parts.joinToString("  ·  ").ifEmpty { null }
             KaraokeLine.MainKaraokeLine(
                 syllables = syllables,
                 translation = sub,
