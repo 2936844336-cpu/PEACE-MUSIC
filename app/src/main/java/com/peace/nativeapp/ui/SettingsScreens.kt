@@ -78,6 +78,7 @@ fun SettingsScreen(
     onAbout: () -> Unit = {},
     onBackgroundSettings: () -> Unit = {},
     onDefaultQualityApplied: () -> Unit = {},
+    onDebugConsole: () -> Unit = {},
 ) {
     val isDark = currentIsDark.value
     val bg = if (isDark) DarkBg else LightBg
@@ -94,6 +95,9 @@ fun SettingsScreen(
     }
     var version by remember { mutableStateOf(VersionInfo()) }
     val appCtx = LocalContext.current
+    // 连点版本号 5 次打开调试调控台（仅 debug 包有效）
+    var debugTapCount by remember { mutableIntStateOf(0) }
+    var lastDebugTap by remember { mutableLongStateOf(0L) }
     // 下载目录：SAF 文件夹选择器，选中后持久化 URI + 授予访问权限
     var dirName by remember { mutableStateOf(AppSettings.downloadDirName) }
     val dirLauncher = rememberLauncherForActivityResult(
@@ -287,7 +291,14 @@ fun SettingsScreen(
 
             Text("PEACE MUSIC $appVersionName ($appVersionCode)\n© 2026 PEACE MUSIC",
                 color = fg2, fontSize = 12.sp, modifier = Modifier.fillMaxWidth()
-                    .padding(vertical = 24.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    .padding(vertical = 24.dp)
+                    .clickable {
+                        val now = System.currentTimeMillis()
+                        debugTapCount = if (now - lastDebugTap < 1500L) debugTapCount + 1 else 1
+                        lastDebugTap = now
+                        if (debugTapCount >= 5) { debugTapCount = 0; onDebugConsole() }
+                    },
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
 
         if (adminNotice) AdminNoticeSheet(fg, fg2, card) { adminNotice = false }

@@ -305,6 +305,11 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                 onBack = { showSettings = false },
                 onAccount = { showSettings = false; showAccount = true },
                 onAbout = { showAbout = true },
+                onDebugConsole = {
+                    if (com.peace.nativeapp.liquid.DebugTuning.ENABLED) {
+                        com.peace.nativeapp.liquid.DebugTuning.sheetOpen = true
+                    }
+                },
                 onCheckUpdate = {
                     updateScope.launch {
                         val v = ApiClient.version()
@@ -537,6 +542,13 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     vm.loadPlaylists()
                     if (songs.isNotEmpty()) vm.openDetail(title, "${songs.size} 首", songs)
                 }
+            )
+        }
+
+        // 调试调控台（仅 debug 包可用）：渲染在最上层
+        if (com.peace.nativeapp.liquid.DebugTuning.ENABLED) {
+            com.peace.nativeapp.liquid.DebugConsoleSheet(
+                onDismiss = { com.peace.nativeapp.liquid.DebugTuning.sheetOpen = false }
             )
         }
     }

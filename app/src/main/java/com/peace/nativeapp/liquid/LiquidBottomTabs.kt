@@ -121,9 +121,11 @@ fun LiquidBottomTabs(
     val isLightTheme = !isFlamingoInDarkMode()
     val accentColor = MaterialTheme.colorScheme.primary
     // 与迷你播放器玻璃面同色同透明度（MainActivity: White withNight 0xFF1C1C1E，收起态 alpha 0.5）
+    // 调试包 opacity 滑块动态改写表面 alpha（100 → 原样 0.5）
+    val opacityScale = DebugTuning.surfaceAlpha / 0.5f
     val containerColor =
-        if (isLightTheme) Color.White.copy(0.5f)
-        else Color(0xFF1C1C1E).copy(0.5f)
+        if (isLightTheme) Color.White.copy((0.5f * opacityScale).coerceIn(0f, 1f))
+        else Color(0xFF1C1C1E).copy((0.5f * opacityScale).coerceIn(0f, 1f))
     // 关玻璃磨砂胶囊表面：与迷你播放器关玻璃分支完全同材质（MainActivity hazeSurfaceAlpha：
     // 浅色 0.85 / 深色 0.55）。此前沿用玻璃面的 0.5，磨砂态会比迷你条更透（用户报告）。
     val solidCapsuleColor =
@@ -223,7 +225,7 @@ fun LiquidBottomTabs(
                 valueRange = 0f..maxTabIndex.toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 56f / 50f,
+                pressedScale = 1f + (56f / 50f - 1f) * DebugTuning.pressScale,
                 onDragStarted = {
                     dragOffsetX = offsetAnimation.value
                 },
@@ -301,14 +303,16 @@ fun LiquidBottomTabs(
         }
         val solidShadow: () -> Shadow? = remember { { Shadow.Default } }
         val noInnerShadow: () -> InnerShadow? = remember { { null } }
-        val glassEffects: com.kyant.backdrop.BackdropEffectScope.() -> Unit = remember(glassScale) {
+        val refractionScale = DebugTuning.refractionScale
+        val thicknessScale = DebugTuning.thicknessScale
+        val glassEffects: com.kyant.backdrop.BackdropEffectScope.() -> Unit = remember(glassScale, refractionScale, thicknessScale) {
             {
                 // 整条效果链一个开关：量它挂在 1190x208 层上到底贵不贵。
                 if (GlassProbe.current.navContainerEffects) {
                     vibrancy()
                     blur(4f.dp.toPx() * glassScale)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        lens(16f.dp.toPx(), 32f.dp.toPx())
+                        lens(16f.dp.toPx() * refractionScale, 32f.dp.toPx() * thicknessScale)
                     }
                 }
             }
@@ -343,10 +347,12 @@ fun LiquidBottomTabs(
                     }
                 }
             }
-        val pressDynamicHighlight: () -> Highlight? = remember(dampedDragAnimation) {
+        val pressDynamicHighlight: () -> Highlight? = remember {
             {
                 val progress = dampedDragAnimation.pressProgress
-                if (progress <= 0.001f) null else Highlight.Default.copy(alpha = progress)
+                if (progress <= 0.001f) null else Highlight.Default.copy(
+                    alpha = (progress * DebugTuning.highlightScale).coerceIn(0f, 1f)
+                )
             }
         }
         val hiddenProducerSurfaceDraw: DrawScope.() -> Unit =
@@ -358,9 +364,10 @@ fun LiquidBottomTabs(
                 // 对齐 SP：选中滑动块的半透明底板 + 提取色画在图标文字"下方"，
                 // 让图标始终浮在最上方、不被底板盖住压暗，干净通透。
                 val progress = dampedDragAnimation.pressProgress
+                val selAlpha = (0.1f * DebugTuning.selectionAlpha).coerceIn(0f, 1f)
                 drawRect(
-                    if (isLightTheme) Color.Black.copy(0.1f)
-                    else Color.White.copy(0.1f),
+                    if (isLightTheme) Color.Black.copy(selAlpha)
+                    else Color.White.copy(selAlpha),
                     alpha = 1f - progress
                 )
                 drawRect(Color.Black.copy(alpha = 0.03f * progress))
@@ -413,9 +420,10 @@ fun LiquidBottomTabs(
             remember(dampedDragAnimation, isLightTheme) {
                 {
                     val progress = dampedDragAnimation.pressProgress
+                    val selAlpha = (0.1f * DebugTuning.selectionAlpha).coerceIn(0f, 1f)
                     drawRect(
-                        if (isLightTheme) Color.Black.copy(0.1f)
-                        else Color.White.copy(0.1f),
+                        if (isLightTheme) Color.Black.copy(selAlpha)
+                        else Color.White.copy(selAlpha),
                         alpha = 1f - progress
                     )
                     drawRect(Color.Black.copy(alpha = 0.03f * progress))

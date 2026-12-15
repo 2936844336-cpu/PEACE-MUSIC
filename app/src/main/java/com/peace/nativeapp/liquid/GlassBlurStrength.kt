@@ -44,13 +44,13 @@ fun frostedTopBarIconTint(isLightTheme: Boolean): Color =
     else Color.White.copy(alpha = 0.85f)
 
 val glassBlurScale: Float
-    get() = SettingsLibrary.GlassBlurScale
+    get() = SettingsLibrary.GlassBlurScale * DebugTuning.blurScale
 
 /**
  * 混色模糊（磨砂）强度倍率（0f..2f，1f = 原样），与 [glassBlurScale] 相互独立，互不覆盖。
  */
 val frostedBlurScale: Float
-    get() = SettingsLibrary.FrostedBlurScale
+    get() = SettingsLibrary.FrostedBlurScale * DebugTuning.frostedScale
 
 fun activeBlurScale(liquid: Boolean = false): Float =
     (if (liquid) glassBlurScale else frostedBlurScale).coerceIn(0f, 2f)
