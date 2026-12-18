@@ -36,6 +36,37 @@ object LyricParser {
     private val wordRe = Regex("""(.)(?:\[?\(?(\d+),(\d+)\)?\]?)""")
 
     /**
+     * 制作人员/元数据行过滤（对齐 SP 的 YosLrcFactory.isNonLyricMetadata）。
+     * 这些行不是歌词，若当成歌词渲染，会在制作名单末尾与真正的第一句歌词之间
+     * 制造一段长达十几秒的"假间隙"，被歌词库判定为间奏 → 三点乱冒 + leadingHeight
+     * 把后续歌词撑到列表底部（串位）。《世间美好与你环环相扣》制作名单长达 16s，
+     * 到首句歌词 28.4s 之间隔了近 12s，正是此问题；其他歌制作名单短则无感。
+     */
+    private fun isNonLyricMetadata(text: String): Boolean {
+        val v = text.trim()
+        if (v.isEmpty()) return false
+        // SP 既有规则
+        if (v.startsWith("原曲歌手") || v.startsWith("作词") || v.startsWith("作曲") ||
+            v.startsWith("编曲") || v.startsWith("制作") || v.startsWith("演唱") ||
+            v.startsWith("出品")) return true
+        // QQ YRC 常见的短署名："词：""曲："（无"作"字前缀）
+        if (v.startsWith("词：") || v.startsWith("词:") || v.startsWith("曲：") || v.startsWith("曲:")) return true
+        // 制作名单各类职务：以冒号结尾的前缀（编曲：/吉他：/Bass：/鼓：/键盘：/和声：/
+        // 录音师：/混音师：/母带：/项目统筹：/制作人：/弦乐：/贝斯：/笛子：/古筝： 等）
+        // 这些行的共同特征：文本里含"："且在很靠前的位置，或是明确的职务关键词开头。
+        val metaKeywords = listOf(
+            "编曲", "制作人", "制作", "吉他", "Bass", "贝斯", "鼓", "键盘", "弦乐",
+            "和声", "录音", "混音", "母带", "项目统筹", "统筹", "监制", "策划",
+            "出品", "发行", "版权", "OP", "SP", "原唱", "演唱", "作词", "作曲",
+            "词：", "词:", "曲：", "曲:", "lyrics", "music", "原曲歌手"
+        )
+        if (metaKeywords.any { v.startsWith(it, ignoreCase = true) }) return true
+        // 标题署名行："歌曲名 - 歌手"（如「世间美好与你环环相扣 - 柏松」）
+        if (v.contains(" - ") && v.length <= 40) return true
+        return false
+    }
+
+    /**
      * 外文歌判定（对齐网页端 isForeignLyric）：翻译按钮只在真正的外文歌显示，中文歌不显示。
      * 依据：接口返回翻译 + 原文语言特征（汉字占比高且无假名/西里尔/成串拉丁字母 → 中文歌）。
      */
@@ -196,6 +227,7 @@ object LyricParser {
             // 逐字行的显示文本以 words 拼接为准，保证字->像素下标一一对应（Canvas clip 依赖）
             val text = words.joinToString("") { it.char }.trim()
             if (text.isEmpty()) continue
+            if (isNonLyricMetadata(text)) continue
             lines.add(LyricLine(start, dur, text, words))
         }
         return lines.sortedBy { it.startMs }
@@ -211,6 +243,7 @@ object LyricParser {
             val sec = m.groupValues[2].toDoubleOrNull() ?: continue
             val text = m.groupValues[3].trim()
             if (text.isEmpty()) continue
+            if (isNonLyricMetadata(text)) continue
             val start = (min * 60_000 + sec * 1000).toLong()
             lines.add(LyricLine(start, 0, text))
         }

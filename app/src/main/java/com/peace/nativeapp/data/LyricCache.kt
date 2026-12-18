@@ -19,8 +19,9 @@ object LyricCache {
 
     /** 生成稳定 key：平台+songId，缺省用 名|歌手 的 MD5 */
     fun key(name: String, platform: String, songId: String, artist: String): String {
-        // v3 前缀：升级后旧缓存(QQ roma/无 roma)自动失效，重新下载网易云标准 roma
-        val raw = "v3|" + if (songId.isNotBlank()) "$platform:$songId"
+        // v5 前缀：废弃 v4 缓存（同名不同歌手串位的错歌词，如「聲」显示天野月版、「虹」全是菅田将晖），
+        // 配合服务端歌名+歌手严格校验，强制重新联网取经过校验的正确歌词。
+        val raw = "v5|" + if (songId.isNotBlank()) "$platform:$songId"
                   else "$name|$artist|$platform"
         return try {
             val md5 = MessageDigest.getInstance("MD5").digest(raw.toByteArray(Charsets.UTF_8))
@@ -28,11 +29,19 @@ object LyricCache {
         } catch (e: Exception) { raw.hashCode().toString() }
     }
 
+    /** 乱码歌词检测：网易云部分 songId 返回二进制密文，解码后含大量 U+FFFD，读缓存时直接判废 */
+    private fun isGarbled(s: String): Boolean {
+        if (s.length < 8) return false
+        var bad = 0
+        for (c in s) if (c == '\uFFFD') bad++
+        return bad > 3 || (s.length > 20 && bad.toFloat() / s.length > 0.02f)
+    }
+
     fun get(key: String): LyricData? {
         val json = sp?.getString(key, null) ?: return null
         return try {
             val j = JSONObject(json)
-            LyricData(
+            val d = LyricData(
                 lrc = j.optString("lrc"),
                 yrc = j.optString("yrc"),
                 tlyric = j.optString("tlyric"),
@@ -40,6 +49,8 @@ object LyricCache {
                 cover = j.optString("cover"),
                 source = j.optString("source"),
             )
+            // 乱码缓存视为未命中，触发重新联网（根治"暂无歌词"）
+            if (isGarbled(d.yrc) || isGarbled(d.lrc)) null else d
         } catch (e: Exception) { null }
     }
 

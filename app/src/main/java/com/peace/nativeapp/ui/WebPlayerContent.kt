@@ -24,6 +24,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -114,6 +116,10 @@ fun WebPlayerContent(
     var currentSleepMinutes by remember { mutableIntStateOf(0) }
     var showQueue by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
+    var showAudioOutput by remember { mutableStateOf(false) }
+    // 当前音频输出设备（蓝牙连接时投屏按钮变耳机图标 + 名字）
+    val ctxNow = androidx.compose.ui.platform.LocalContext.current
+    val activeOutput = rememberActiveOutput(ctxNow)
     // 收藏状态：从服务器收藏集合实时派生（与网页端/资料库同步）
     val favKeys by com.peace.nativeapp.data.FavBridge.keys.collectAsState()
     val isFav = favKeys.contains(song.key)
@@ -121,7 +127,21 @@ fun WebPlayerContent(
     val showTranslation by com.peace.nativeapp.data.AppSettings.showTranslationState
     val showPhonetic by com.peace.nativeapp.data.AppSettings.showPhoneticState
     var showLyricMenu by remember { mutableStateOf(false) } // 翻译按钮的二级菜单（发音/翻译/字号）
-    val coverModel = if (song.cover.isNotEmpty()) ApiClient.imageUrl(song.cover) else null
+    // 播放页大图用高清档（酷狗 stdmusic 400→1000），避免 500x500 在 3x 屏被拉糊；
+    // 列表/缩略图仍走 imageUrl(500) 省流量。
+    val coverModel = if (song.cover.isNotEmpty()) ApiClient.hdCoverUrl(song.cover) else null
+    // 渐进式加载：高清图下载期间先用「低清 500 档」的内存缓存图占位（列表页已加载过，缓存命中），
+    // 下载完成后 crossfade 覆盖。这样切进播放页不会先闪一下 ic_launcher 音符占位图。
+    val lowCoverModel = if (song.cover.isNotEmpty()) ApiClient.imageUrl(song.cover) else null
+    val coverImageRequest = if (coverModel != null) {
+        coil.request.ImageRequest.Builder(ctxNow)
+            .data(coverModel)
+            .placeholderMemoryCacheKey(lowCoverModel) // 复用低清缓存当占位，消除空窗
+            .crossfade(true)
+            .build()
+    } else null
+    // 占位改为中性淡色（而非音符图标）：冷启动低清也没缓存时不露难看的音符；真失败才显示 error 图
+    val neutralPlaceholder = androidx.compose.ui.graphics.painter.ColorPainter(Color.White.copy(0.08f))
 
     // 复刻 Sonify：歌词页播放中约 2 秒后隐藏控制 UI，进入全屏沉浸歌词；任意交互恢复并重新计时
     var controlsVisible by remember { mutableStateOf(true) }
@@ -145,12 +165,39 @@ fun WebPlayerContent(
         if (showMenu) Haptics.click(menuCtx)
     }
 
-    // 取色器取出的主色铺满全屏：不写死 endY，按组件实际高度渐变到底，避免底部出现纯 c2 深色边带
-    Box(Modifier.fillMaxSize().background(
-        Brush.verticalGradient(listOf(c1, c1, c2))
-    )) {
-        // 全屏均匀加暗，保证白字在任意取色下清晰；不做上中下分段，避免顶部/底部出现不同颜色的边
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(0.22f)))
+    // Apple Music 风格流光动态背景：直接复用封面图，三层反向旋转 + 过饱和 + 模糊，
+    // 全部在后台小画布完成，UI 线程只放大 blit；暂停时冻结时钟省电。无素材依赖。
+    // 由「设置 > 用户界面 > 流光动态背景」开关实时控制；关闭时不下载封面、恢复静态渐变，更省电。
+    val flowEnabled by com.peace.nativeapp.data.AppSettings.flowBackgroundState
+    // 流光背景用低清 500 档（列表页已缓存、秒出），不用高清 coverModel——
+    // 流光会被降采样到 256px 再铺满，用 1000 档不但浪费，还要二次下载造成进入时空窗闪烁。
+    // 关闭时传 null：rememberCoverBitmap 内部跳过下载，不产生网络开销。
+    val flowCover = rememberCoverBitmap(if (flowEnabled) lowCoverModel else null)
+    Box(Modifier.fillMaxSize()) {
+        if (flowEnabled) {
+            AppleFlowBackground(
+                coverBitmap = flowCover,
+                c1 = c1,
+                c2 = c2,
+                animate = playing,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            // 关闭流光：静止显示模糊封面（无动画），叠取色渐变保证白字可读。
+            // AsyncImage 复用 Coil 内存缓存（封面在页面里已加载），不额外下载。
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(c1, c1, c2))))
+            if (coverModel != null) {
+                AsyncImage(
+                    model = coverModel, contentDescription = null,
+                    modifier = Modifier.fillMaxSize().blur(48.dp).graphicsLayer { alpha = 0.55f },
+                    contentScale = ContentScale.Crop
+                )
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(0.18f)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
+                Color.Black.copy(alpha = 0.18f), Color.Transparent, Color.Black.copy(alpha = 0.30f)
+            ))))
+        }
         // #nowplaying 容器：与播放列表面板同一水平线（去掉多余的顶部占位）
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 22.dp)
             .padding(top = 14.dp, bottom = 8.dp)) {
@@ -169,8 +216,11 @@ fun WebPlayerContent(
                     targetState = lyricMode,
                     transitionSpec = {
                         if (targetState) {
-                            androidx.compose.animation.EnterTransition.None togetherWith
-                                fadeOut(animationSpec = MotionSpecs.MorphFloat)
+                            // 进入歌词：封面页旧内容（尤其底部 24sp 大歌名行）必须【立即】消失，
+                            // 否则它挂在屏幕底部慢慢淡出，看起来就是"顶部歌名的重影闪在底部"。
+                            // 封面大→小的平滑 morph 完全由 sharedElement 的 boundsTransform 负责，
+                            // 与这里的淡出时长无关，因此用 snap 不会影响形变动画。
+                            fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
                         } else {
                             fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
                         }
@@ -191,7 +241,7 @@ fun WebPlayerContent(
                                     Box(Modifier.weight(1f, fill = true).fillMaxWidth().padding(top = 18.dp, bottom = 20.dp),
                                         contentAlignment = Alignment.Center) {
                                         AsyncImage(
-                                            model = coverModel, contentDescription = "封面",
+                                            model = coverImageRequest, contentDescription = "封面",
                                             modifier = Modifier
                                                 .sharedElement(
                                                     rememberSharedContentState("playerCover"),
@@ -204,7 +254,7 @@ fun WebPlayerContent(
                                                 .background(Color.White.copy(0.08f))
                                                 .clickable { lyricMode = true },
                                             contentScale = ContentScale.Crop,
-                                            placeholder = painterResource(R.mipmap.ic_launcher), error = painterResource(R.mipmap.ic_launcher))
+                                            placeholder = neutralPlaceholder, error = painterResource(R.mipmap.ic_launcher))
                                     }
                                     MetaRowShared(song, isFav, { com.peace.nativeapp.data.FavBridge.toggle(song) },
                                         { showMenu = true }, this@AnimatedContent,
@@ -218,7 +268,7 @@ fun WebPlayerContent(
                                             .clickable { revealControls() },
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        AsyncImage(model = coverModel, contentDescription = "返回播放页",
+                                        AsyncImage(model = coverImageRequest, contentDescription = "返回播放页",
                                             modifier = Modifier
                                                 .sharedElement(
                                                     rememberSharedContentState("playerCover"),
@@ -226,7 +276,7 @@ fun WebPlayerContent(
                                                 .size(52.dp).clip(RoundedCornerShape(8.dp))
                                                 .clickable { lyricMode = false },
                                             contentScale = ContentScale.Crop,
-                                            placeholder = painterResource(R.mipmap.ic_launcher), error = painterResource(R.mipmap.ic_launcher))
+                                            placeholder = neutralPlaceholder, error = painterResource(R.mipmap.ic_launcher))
                                         Spacer(Modifier.width(10.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(song.name, color = Color.White, fontSize = 15.sp,
@@ -279,6 +329,7 @@ fun WebPlayerContent(
                         Spacer(Modifier.height(10.dp))
                         PlayerControls(playing, progress, durationMs, onTogglePlay, onPrev, onNext, onSeek,
                             onLyrics = { lyricMode = !lyricMode }, onQueue = { showQueue = true },
+                            onCast = { showAudioOutput = true; revealControls() }, activeOutput = activeOutput,
                             currentLevel = qualityLevel, onQualityClick = { showQuality = true; revealControls() },
                             audioBadge = audioBadge, enabled = controlsVisible)
                         Spacer(Modifier.height(16.dp))
@@ -291,6 +342,7 @@ fun WebPlayerContent(
                     Spacer(Modifier.height(14.dp))
                     PlayerControls(playing, progress, durationMs, onTogglePlay, onPrev, onNext, onSeek,
                         onLyrics = { lyricMode = true }, onQueue = { showQueue = true },
+                        onCast = { showAudioOutput = true }, activeOutput = activeOutput,
                         currentLevel = qualityLevel, onQualityClick = { showQuality = true; revealControls() },
                         audioBadge = audioBadge)
                     Spacer(Modifier.height(16.dp))
@@ -305,6 +357,7 @@ fun WebPlayerContent(
                 lyricSize = lyricSize,
                 speed = com.peace.nativeapp.data.AppSettings.playbackSpeed,
                 sleepMinutes = currentSleepMinutes,
+                menuBgColor = c1,
                 eqPreset = com.peace.nativeapp.data.AppSettings.eqPresetState.value,
                 onQuality = { showMenu = false; showQuality = true },
                 onLyricSize = { onLyricSizeChange(it) },
@@ -379,8 +432,13 @@ fun WebPlayerContent(
             onDismiss = { showQueue = false }, onTogglePlay = onTogglePlay,
             onPrev = onPrev, onNext = onNext, onOpenLyrics = { showQueue = false; lyricMode = true },
             onReorder = onReorder, currentLevel = qualityLevel, audioBadge = audioBadge,
-            onAddSimilar = { com.peace.nativeapp.ui.NavBridge.addSimilar() })
+            onAddSimilar = { com.peace.nativeapp.ui.NavBridge.addSimilar() },
+            onMore = { showMenu = true })
         if (showComments) CommentsPanel(song, c1, c2, onDismiss = { showComments = false })
+        if (showAudioOutput) AudioOutputSheet(
+            songName = song.name, artist = song.artistText, coverUrl = coverModel,
+            c1 = c1, c2 = c2, playing = playing, onDismiss = { showAudioOutput = false },
+        )
     }
 }
 
@@ -518,11 +576,16 @@ private fun LyricsView(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragStart = { onInteract() },
-                    onVerticalDrag = { _, _ -> },
-                    onDragEnd = {},
-                )
+                // 手指按下即呼出控件：下滑翻歌词、上滑、点击都算交互（对齐 Sonify「任意交互恢复」）。
+                // 用 awaitFirstDown(requireUnconsumed=false) 保证即使歌词库内部滚动消费了手势，
+                // 父层仍能收到按下事件；不 consume、不拦截，歌词照常滚动。
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    onInteract()
+                    do {
+                        val event = awaitPointerEvent()
+                    } while (event.changes.any { it.pressed })
+                }
             },
         normalLineTextStyle = mainStyle,
         translationTextStyle = transStyle,
@@ -596,23 +659,41 @@ private fun SeekRow(progress: Float, durationMs: Long, onSeek: (Float) -> Unit,
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf(0f) }
     val shown = if (dragging) dragFraction else progress
-    Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+    // 进度条手势区：可视条 7dp 居中，外面包一层共 22dp 的触摸区方便点按；
+    // 但真正生效严格限制在中间 ±11dp 内 —— 手指落到下方音质胶囊行时不响应，修复误触。
+    val touchHalf = 11.dp
+    Box(Modifier.fillMaxWidth().height(touchHalf * 2)
         .pointerInput(enabled) {
-            if (enabled) detectHorizontalDragGestures(
+            if (!enabled) return@pointerInput
+            detectHorizontalDragGestures(
                 onDragStart = { dragging = true },
                 onHorizontalDrag = { change, _ ->
                     change.consume()
+                    // 拖动期间只做本地预览，不调用 onSeek —— 避免上层 progress 与拖动值
+                    // 相互打架导致时间数字反复跳变、底部胶囊行跟着闪动。松手时才 seek 一次。
                     dragFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                    onSeek(dragFraction)
                 },
-                onDragEnd = { dragging = false },
+                onDragEnd = { if (dragging) { dragging = false; onSeek(dragFraction) } },
                 onDragCancel = { dragging = false }
             )
         }
-        .clickable(enabled = enabled) { onSeek(0.5f) }
-        .background(Color.White.copy(0.18f))) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(shown.coerceIn(0.02f, 1f))
-            .background(Color.White.copy(0.85f)))
+        // 点击定位：仅当落点在进度条中心附近的 ±11dp 内才 seek，点下方胶囊行不触发。
+        .pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            val halfPx = touchHalf.toPx()
+            detectTapGestures { offset ->
+                if (offset.y in size.height / 2f - halfPx..size.height / 2f + halfPx) {
+                    val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onSeek(fraction)
+                }
+            }
+        },
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+            .background(Color.White.copy(0.18f))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(shown.coerceIn(0.02f, 1f))
+                .background(Color.White.copy(0.85f)))
+        }
     }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
@@ -658,6 +739,8 @@ fun PlayerControls(
     onSeek: (Float) -> Unit,
     onLyrics: () -> Unit,
     onQueue: () -> Unit,
+    onCast: () -> Unit = {},
+    activeOutput: OutputDevice? = null,
     playListLabel: String = "播放列表",
     currentLevel: String = "lossless",
     onQualityClick: () -> Unit = {},
@@ -705,8 +788,9 @@ fun PlayerControls(
             Image(painterResource(R.drawable.ic_comment_web), "歌词",
                 Modifier.size(26.dp), colorFilter = ColorFilter.tint(Color.White.copy(0.78f)))
         }
-        Box(Modifier.size(width = 56.dp, height = 46.dp).clickable(enabled = enabled) { tick() }, Alignment.Center) {
-            Image(painterResource(R.drawable.ic_cast), "投屏",
+        Box(Modifier.size(width = 112.dp, height = 46.dp).clickable(enabled = enabled) { tick(); onCast() }, Alignment.Center) {
+            if (activeOutput != null) CastButtonContent(activeOutput)
+            else Image(painterResource(R.drawable.ic_cast), "投屏",
                 Modifier.size(26.dp), colorFilter = ColorFilter.tint(Color.White.copy(0.78f)))
         }
         Box(Modifier.size(width = 56.dp, height = 46.dp).clickable(enabled = enabled) { tick(); onQueue() }, Alignment.Center) {

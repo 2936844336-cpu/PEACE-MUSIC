@@ -61,6 +61,7 @@ fun UserInterfacePage(onBack: () -> Unit) {
     var themeMode by remember { mutableStateOf(AppSettings.themeMode) }
     var useSystemFont by remember { mutableStateOf(AppSettings.useSystemFont) }
     var liquid by remember { mutableStateOf(AppSettings.liquidGlass) }
+    var flowBg by remember { mutableStateOf(AppSettings.flowBackground) }
 
     fun applyMode(mode: String) {
         themeMode = mode
@@ -145,6 +146,17 @@ fun UserInterfacePage(onBack: () -> Unit) {
                     liquid = !liquid
                     AppSettings.liquidGlass = liquid
                     refreshTheme()
+                }
+                Spacer(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(0.5.dp).background(divider))
+                SwitchRow(
+                    name = "流光动态背景",
+                    sub = "播放页封面流动渐变，关闭则静止显示封面（更省电）",
+                    checked = flowBg,
+                    fg = fg, fg2 = fg2
+                ) {
+                    flowBg = !flowBg
+                    AppSettings.flowBackground = flowBg
+                    Haptics.click(ctx)
                 }
             }
         }

@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
+        // 系统媒体通知/媒体面板点击进来：标记待展开播放页（此时 AppRoot 尚未组合，用标志位等待）
+        handleOpenPlayerIntent(intent)
         setContent {
             com.peace.nativeapp.theme.PeaceTheme {
                 var showOnboard by androidx.compose.runtime.remember {
@@ -107,6 +109,18 @@ class MainActivity : ComponentActivity() {
                     AppRoot(onReplayOnboarding = { showOnboard = true })
                 }
             }
+        }
+    }
+
+    /** 系统媒体通知点击（SINGLE_TOP 复用实例时走 onNewIntent），标记展开播放页 */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleOpenPlayerIntent(intent)
+    }
+
+    private fun handleOpenPlayerIntent(intent: android.content.Intent?) {
+        if (intent?.action == com.peace.nativeapp.player.PlaybackService.ACTION_OPEN_PLAYER) {
+            com.peace.nativeapp.ui.NavBridge.openPlayerFromNotification()
         }
     }
 }
@@ -154,6 +168,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         com.peace.nativeapp.data.FavBridge.onToggle = { song -> vm.toggleFavorite(song) }
+        com.peace.nativeapp.ui.NavBridge.registerOpenPlayerHandler { vm.openPlayer() }
         com.peace.nativeapp.ui.NavBridge.onOpenArtist = { name, platform ->
             // 从播放页点歌手：先收起全屏播放页，艺人页在 dock 之下正常弹出
             vm.closePlayer(); vm.openArtist(name, platform)

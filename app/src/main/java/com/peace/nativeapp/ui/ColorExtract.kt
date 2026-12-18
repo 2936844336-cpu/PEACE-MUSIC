@@ -45,44 +45,95 @@ fun rememberCoverColors(url: String?): Pair<Color, Color> {
 }
 
 private fun extractColors(src: Bitmap): Pair<Color, Color> {
-    // 与 SP 同款：用 AndroidX Palette 从封面取真实 swatch（颜色丰富、每首歌不同），
-    // 不再用 HSV 桶强制压暗到固定亮度区间（那会导致只有固定几种偏暗颜色）。
-    val base = try {
-        val mutable = src.takeIf { !it.isRecycled && it.config != Bitmap.Config.HARDWARE }
+    // 取「主色调」：先看封面的彩色像素占比来判定是「彩色封面」还是「灰/中性封面」，
+    // 再在排除近黑近白干扰色后取面积主导的主色。这样：
+    //  · 灰白山脉封面（彩色占比低）→ 深灰背景，小红印章不夺主；
+    //  · 黄绿色花朵封面（彩色占比高）→ 深黄绿背景，黑色西装不会把背景拉黑。
+    return try {
+        val base = src.takeIf { !it.isRecycled && it.config != Bitmap.Config.HARDWARE }
             ?: src.copy(Bitmap.Config.ARGB_8888, false)
-        val p = Palette.from(mutable).maximumColorCount(16).generate()
-        // 优先鲜活色，其次主色/柔和色；保证拿到封面真实色相
-        val swatch = p.vibrantSwatch
-            ?: p.darkVibrantSwatch
-            ?: p.dominantSwatch
-            ?: p.lightVibrantSwatch
-            ?: p.mutedSwatch
-            ?: p.darkMutedSwatch
-        swatch?.rgb
-    } catch (e: Exception) { null }
+        val scale = 160f / maxOf(base.width, base.height).toFloat()
+        val small = if (scale < 1f) Bitmap.createScaledBitmap(
+            base,
+            (base.width * scale).toInt().coerceAtLeast(1),
+            (base.height * scale).toInt().coerceAtLeast(1),
+            true
+        ) else base
+        val w = small.width; val h = small.height
+        val px = IntArray(w * h)
+        small.getPixels(px, 0, w, 0, 0, w, h)
 
-    if (base == null) return DEFAULT_COLORS
+        // 4bit/通道量化成 16³ 个桶，统计每桶像素数（面积）与颜色累加
+        val cnt = IntArray(4096)
+        val sr = IntArray(4096); val sg = IntArray(4096); val sb = IntArray(4096)
+        var total = 0
+        for (argb in px) {
+            if ((argb ushr 24) < 128) continue
+            val r = (argb shr 16) and 0xFF
+            val g = (argb shr 8) and 0xFF
+            val b = argb and 0xFF
+            val idx = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
+            cnt[idx]++; sr[idx] += r; sg[idx] += g; sb[idx] += b; total++
+        }
+        if (total == 0) return DEFAULT_COLORS
 
-    // 把取到的真实主色转成 HSL，重新映射到播放页的深色背景区间：
-    // 保留色相与饱和度（颜色丰富），只压低亮度保证白字可读。
-    val r = ((base shr 16) and 0xFF) / 255f
-    val g = ((base shr 8) and 0xFF) / 255f
-    val b2 = (base and 0xFF) / 255f
-    val mx = maxOf(r, g, b2); val mn = minOf(r, g, b2)
+        // 逐桶算平均色、饱和度、亮度；统计「有色彩且非近黑近白」像素占比
+        val sat = FloatArray(4096); val lum = FloatArray(4096)
+        var coloredArea = 0
+        for (i in 0 until 4096) {
+            if (cnt[i] == 0) continue
+            val r = sr[i] / cnt[i]; val g = sg[i] / cnt[i]; val b = sb[i] / cnt[i]
+            val mx = maxOf(r, g, b); val mn = minOf(r, g, b)
+            sat[i] = if (mx == 0) 0f else (mx - mn).toFloat() / mx
+            lum[i] = r * 0.299f + g * 0.587f + b * 0.114f
+            if (sat[i] > 0.15f && lum[i] > 35f && lum[i] < 240f) coloredArea += cnt[i]
+        }
+        val colorful = coloredArea.toFloat() / total > 0.10f
+
+        var best = -1; var bestScore = -1f
+        for (i in 0 until 4096) {
+            if (cnt[i] == 0) continue
+            if (colorful) {
+                // 彩色封面：只在有色彩的非近黑近白桶里，按 面积×(0.5+饱和度) 加权取主色
+                if (sat[i] <= 0.15f || lum[i] <= 35f || lum[i] >= 240f) continue
+                val score = cnt[i] * (0.5f + sat[i])
+                if (score > bestScore) { bestScore = score; best = i }
+            } else {
+                // 灰/中性封面：排除近黑近白后按面积取主色
+                if (lum[i] <= 35f || lum[i] >= 245f) continue
+                val score = cnt[i].toFloat()
+                if (score > bestScore) { bestScore = score; best = i }
+            }
+        }
+        if (best < 0) return DEFAULT_COLORS
+
+        val br = sr[best] / cnt[best]
+        val bg = sg[best] / cnt[best]
+        val bb = sb[best] / cnt[best]
+
+        // 转 HSL：灰封面保持低饱和，彩色封面保证饱和可见；压暗亮度到播放页背景区间。
+        val (hue6, s0, _) = rgbToHsl(br, bg, bb)
+        val sFinal = if (sat[best] < 0.12f) 0f else min(0.75f, max(0.35f, s0))
+        val lTop = if (colorful) 0.34f else 0.32f
+        val c1 = Color(hslToRgb(hue6, sFinal, lTop))
+        val c2 = Color(hslToRgb(hue6, sFinal, 0.16f))
+        return Pair(c1, c2)
+    } catch (e: Exception) { DEFAULT_COLORS }
+}
+
+/** RGB(0..255) → HSL(h∈[0,6), s, l) */
+private fun rgbToHsl(r: Int, g: Int, b: Int): Triple<Float, Float, Float> {
+    val rf = r / 255f; val gf = g / 255f; val bf = b / 255f
+    val mx = maxOf(rf, gf, bf); val mn = minOf(rf, gf, bf)
     val d = mx - mn
     val hue6 = if (d > 0f) when (mx) {
-        r -> (((g - b2) / d) % 6f + 6f) % 6f
-        g -> (b2 - r) / d + 2f
-        else -> (r - g) / d + 4f
+        rf -> (((gf - bf) / d) % 6f + 6f) % 6f
+        gf -> (bf - rf) / d + 2f
+        else -> (rf - gf) / d + 4f
     } else 0f
-    val l0 = (mx + mn) / 2f
-    val s0 = if (d == 0f) 0f else d / (1f - abs(2f * l0 - 1f))
-    val s = min(0.85f, max(0.30f, s0 * 1.15f + 0.10f))
-    // 主色亮度适中偏深，保留鲜明度；底部更暗形成渐变
-    val l = min(0.42f, max(0.24f, l0 * 0.9f + 0.08f))
-    val c1 = Color(hslToRgb(hue6, s, l))
-    val c2 = Color(hslToRgb(hue6, s, l * 0.45f))
-    return Pair(c1, c2)
+    val l = (mx + mn) / 2f
+    val s = if (d == 0f) 0f else d / (1f - abs(2f * l - 1f))
+    return Triple(hue6, s, l)
 }
 
 /** HSL(h∈[0,6), s, l) → ARGB Int */

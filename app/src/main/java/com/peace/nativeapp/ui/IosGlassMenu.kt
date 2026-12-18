@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -111,11 +112,14 @@ private fun Modifier.glassCard(width: Int = 268): Modifier = this
  */
 @Composable
 private fun GlassDialogShell(onDismiss: () -> Unit, content: @Composable BoxScope.() -> Unit) {
-    val transition = updateTransition(targetState = true, label = "glass")
+    // 关键：从 false→true 的真实状态过渡才会播放进入动画；原来恒 true 直接显示终态，没有动画。
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val transition = updateTransition(targetState = entered, label = "glass")
     val scale by transition.animateFloat(
-        transitionSpec = { spring(dampingRatio = 0.78f, stiffness = 240f) }, label = "scale") { 1f }
+        transitionSpec = { spring(dampingRatio = 0.78f, stiffness = 240f) }, label = "scale") { if (it) 1f else 0.84f }
     val alpha by transition.animateFloat(
-        transitionSpec = { tween(200, easing = FastOutSlowInEasing) }, label = "alpha") { 1f }
+        transitionSpec = { tween(220, easing = FastOutSlowInEasing) }, label = "alpha") { if (it) 1f else 0f }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true, decorFitsSystemWindows = false),
@@ -266,6 +270,7 @@ fun PlayerMoreMenu(
     onDownload: () -> Unit,
     onDismiss: () -> Unit,
     showDownload: Boolean = false,
+    menuBgColor: Color? = null,
 ) {
     var sub by remember { mutableStateOf<PlayMenu>(PlayMenu.Main) }
 
@@ -274,47 +279,66 @@ fun PlayerMoreMenu(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true, decorFitsSystemWindows = false),
     ) {
+        // 磨砂底：Dialog 是独立 window 录制不到播放页本身，用取色渐变模拟 SP 的毛玻璃背板，
+        // 菜单卡片半透明叠在其上，透出的就是"糊掉的封面色"，观感接近 SP 的磨砂菜单。
+        val frostedBg: Modifier = if (menuBgColor != null) {
+            Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(menuBgColor.copy(0.55f), menuBgColor.copy(0.30f), Color.Black.copy(0.45f))))
+        } else Modifier
         Box(
             Modifier.fillMaxSize()
                 .background(Color.Black.copy(0.34f))
+                .then(frostedBg)
                 .pointerInput(Unit) { detectTapGestures { onDismiss() } }
         ) {
-            // spring 变形：从三点按钮方向（scale 0.9 + 上移）展开
-            val transition = updateTransition(targetState = true, label = "menuEnter")
+            // 关键修复：从 false→true 的真实过渡才会播放动画；原来恒 true 直接显示终态，用户看不到任何动画。
+            var entered by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { entered = true }
+            val transition = updateTransition(targetState = entered, label = "menuEnter")
+            // SP/iOS 锚点定位展开：以右上角三点按钮为轴 scale 展开 + 从上方滑入 + 渐显，带回弹。
             val scale by transition.animateFloat(
-                transitionSpec = { spring(dampingRatio = 0.77f, stiffness = 220f) }, label = "s") { 1f }
+                transitionSpec = { spring(dampingRatio = 0.72f, stiffness = 300f) }, label = "s") { if (it) 1f else 0.62f }
             val alpha by transition.animateFloat(
-                transitionSpec = { tween(180) }, label = "a") { 1f }
+                transitionSpec = { tween(200, easing = FastOutSlowInEasing) }, label = "a") { if (it) 1f else 0f }
             val slide by transition.animateFloat(
-                transitionSpec = { spring(dampingRatio = 0.72f, stiffness = 260f) }, label = "y") { 0f }
+                transitionSpec = { spring(dampingRatio = 0.68f, stiffness = 320f) }, label = "y") { if (it) 0f else 1f }
 
             val menuModifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 150.dp, end = 14.dp)
                 .width(224.dp)
                 .alpha(alpha)
-                .scale(scale)
-                .graphicsLayer { translationY = slide * (-18f) }
-                .clip(RoundedCornerShape(24.dp))
-                .background(glassSurface().copy(0.78f))
-                .border(0.75.dp, glassFg().copy(0.10f), RoundedCornerShape(24.dp))
+                .graphicsLayer {
+                    // 以右上角（三点按钮）为锚点展开，不是屏幕中心 —— 就是 SP 的"定位动画"
+                    transformOrigin = TransformOrigin(1f, 0f)
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = slide * (-28f)
+                }
+                .shadow(elevation = 22.dp, shape = RoundedCornerShape(26.dp),
+                    ambientColor = Color.Black.copy(0.34f), spotColor = Color.Black.copy(0.28f))
+                .clip(RoundedCornerShape(26.dp))
+                // 磨砂面：半透明基底 + 顶部高光渐变，透出后面的取色模糊层
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(glassSurface().copy(0.86f), glassSurface().copy(0.72f))))
+                .border(0.75.dp, glassFg().copy(0.16f), RoundedCornerShape(26.dp))
 
             // 主菜单卡片
             Column(menuModifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 // 主菜单可滚动，固定高度露出半行诱导下滑
                 Box(Modifier.height(300.dp).fillMaxWidth().bottomFade(glassSurface())) {
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                        MenuRow(iconRes = R.drawable.lib_artist, text = "前往艺人", onClick = onArtist)
-                        MenuRow(iconRes = R.drawable.lib_album, text = "前往该歌曲专辑", onClick = onAlbum)
-                        MenuRow(iconRes = R.drawable.ic_star, text = "添加到资料库", onClick = onAddPlaylist)
-                        MenuRow(iconRes = R.drawable.menu_share, text = "分享歌曲", onClick = onShare)
-                        if (showDownload) MenuRow(iconRes = R.drawable.menu_download, text = "下载歌曲", onClick = onDownload)
-                        MenuRow(iconRes = R.drawable.menu_quality, text = "音质",
+                        MenuRow(iconRes = R.drawable.lib_artist, text = "前往艺人", enterOrder = 0, onClick = onArtist)
+                        MenuRow(iconRes = R.drawable.lib_album, text = "前往该歌曲专辑", enterOrder = 1, onClick = onAlbum)
+                        MenuRow(iconRes = R.drawable.ic_star, text = "添加到资料库", enterOrder = 2, onClick = onAddPlaylist)
+                        MenuRow(iconRes = R.drawable.menu_share, text = "分享歌曲", enterOrder = 3, onClick = onShare)
+                        if (showDownload) MenuRow(iconRes = R.drawable.menu_download, text = "下载歌曲", enterOrder = 4, onClick = onDownload)
+                        MenuRow(iconRes = R.drawable.menu_quality, text = "音质", enterOrder = 5,
                             value = qualityShortName(currentLevel) + " ›", onClick = onQuality)
-                        MenuRow(iconRes = R.drawable.menu_sfx, text = "音效",
+                        MenuRow(iconRes = R.drawable.menu_sfx, text = "音效", enterOrder = 6,
                             value = EqEngine.presetName(eqPreset) + " ›") { sub = PlayMenu.Eq }
-                        MenuRow(iconRes = R.drawable.menu_lyric, text = "歌词字号", value = "${lyricSize} ›") { sub = PlayMenu.LyricSize }
-                        MenuRow(iconRes = R.drawable.menu_speed, text = "倍速播放", value = "${speed}x ›") { sub = PlayMenu.Speed }
+                        MenuRow(iconRes = R.drawable.menu_lyric, text = "歌词字号", enterOrder = 7, value = "${lyricSize} ›") { sub = PlayMenu.LyricSize }
+                        MenuRow(iconRes = R.drawable.menu_speed, text = "倍速播放", enterOrder = 8, value = "${speed}x ›") { sub = PlayMenu.Speed }
                         MenuRow(iconRes = R.drawable.menu_sleep, text = "定时关闭",
                             value = (if (sleepMinutes > 0) "${sleepMinutes}分钟" else "关闭") + " ›") { sub = PlayMenu.Sleep }
                     }
@@ -409,7 +433,8 @@ fun PlayerMoreMenu(
 /** 菜单行（SP 风格：图标 + 文字 + 右侧值 + 选中勾） */
 @Composable
 private fun MenuRow(
-    iconRes: Int? = null, text: String, value: String = "", selected: Boolean = false, onClick: () -> Unit,
+    iconRes: Int? = null, text: String, value: String = "", selected: Boolean = false,
+    enterOrder: Int = 0, onClick: () -> Unit,
 ) {
     // 按压反馈：按下时轻微缩小 + 加深高亮（SP 的 Q 弹手感）。
     var pressed by remember { mutableStateOf(false) }
@@ -417,9 +442,23 @@ private fun MenuRow(
         targetValue = if (pressed) 0.95f else 1f,
         animationSpec = spring(dampingRatio = 0.5f, stiffness = 600f), label = "rowPress"
     )
+    // SP/iOS 菜单项依次滑入：每行按 enterOrder 延迟，从上方轻微滑入 + 渐显。
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (enterOrder > 0) kotlinx.coroutines.delay(enterOrder * 26L)
+        entered = true
+    }
+    val entry by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f), label = "rowEnter"
+    )
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)
-            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+            .graphicsLayer {
+                scaleX = pressScale; scaleY = pressScale
+                alpha = entry
+                translationY = (1f - entry) * -14f
+            }
             .clip(RoundedCornerShape(14.dp))
             .background(
                 if (pressed) glassFg().copy(0.14f)

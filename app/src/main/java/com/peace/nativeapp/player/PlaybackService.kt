@@ -72,7 +72,77 @@ class PlaybackService : MediaSessionService() {
                 }
             })
         }
-        session = MediaSession.Builder(this, player!!).build()
+        // 通知/锁屏/媒体面板点击 → 打开 App 并展开播放页。
+        // 三星 OneUI / vivo 等「无灵动岛」机型的系统媒体面板，点击卡片正是走 sessionActivity；
+        // 缺失它时点击通知毫无反应（OPPO 流体云只读取 metadata 显示，不代表点击可用）。
+        val openPlayerIntent = Intent(this, com.peace.nativeapp.MainActivity::class.java).apply {
+            action = ACTION_OPEN_PLAYER
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        val piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+            android.app.PendingIntent.FLAG_IMMUTABLE
+        val openPi = android.app.PendingIntent.getActivity(this, 1001, openPlayerIntent, piFlags)
+
+        session = MediaSession.Builder(this, player!!)
+            .setSessionActivity(openPi)
+            .setCallback(object : MediaSession.Callback {
+                /**
+                 * 拦截媒体面板的「上一首/下一首」——不能直接交给 player：
+                 * 本 App 队列各项 URI 是按需解析的 Uri.EMPTY，player.next() 会切到空 URI 无声卡死。
+                 * 转发给 PlayerController.next/prev（内含 URL 解析 + replaceMediaItem + 续播）。
+                 *
+                 * 【关键】Media3 的命令分发：只有本回调返回 RESULT_SUCCESS，session 才会把命令
+                 * 下发给 ExoPlayer；返回任何非 SUCCESS（含 RESULT_INFO_SKIPPED）都会被当成
+                 * 「拒绝」直接丢弃（见 MediaSessionStub.onPlayerCommand: "Don't run rejected command"）。
+                 * 因此除 next/prev 外的所有命令（setMediaItems/prepare/play/pause/seekTo/stop 等）
+                 * 必须返回 SUCCESS 放行，否则 App 自己的 MediaController 命令全部被丢弃 →
+                 * 媒体项加载不进去、时长 0、进度 0、一直暂停（无法播放的致命 bug）。
+                 *
+                 * next/prev 由 PlayerController.next/prev 自行完成切歌（内部 stop/seek/replace/
+                 * prepare/play 走的是别的命令，会命中 else 放行）；这里必须返回 SKIPPED 拒绝
+                 * session 再下发一次默认 next/prev 给 player，否则会双重切歌。
+                 */
+                override fun onPlayerCommandRequest(
+                    session: MediaSession,
+                    controllerInfo: MediaSession.ControllerInfo,
+                    playerCommand: Int
+                ): Int {
+                    return when (playerCommand) {
+                        androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                        androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT -> {
+                            PlayerController.next()
+                            androidx.media3.session.SessionResult.RESULT_INFO_SKIPPED
+                        }
+                        androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                        androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS -> {
+                            PlayerController.prev()
+                            androidx.media3.session.SessionResult.RESULT_INFO_SKIPPED
+                        }
+                        // 其余全部放行给 ExoPlayer：这是能正常播放的前提。
+                        else -> androidx.media3.session.SessionResult.RESULT_SUCCESS
+                    }
+                }
+
+                /** 部分 ROM 的通知面板按钮发的是媒体按键广播，这里一并接住上一首/下一首。 */
+                override fun onMediaButtonEvent(
+                    session: MediaSession,
+                    controllerInfo: MediaSession.ControllerInfo,
+                    mediaButtonIntent: Intent
+                ): Boolean {
+                    val key = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                        mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+                    else @Suppress("DEPRECATION")
+                        mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+                    return when (key?.keyCode) {
+                        android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> { PlayerController.next(); true }
+                        android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { PlayerController.prev(); true }
+                        // play/pause 交回系统默认处理（player.play()/pause()），不拦截避免递归
+                        else -> false
+                    }
+                }
+            })
+            .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -236,6 +306,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        const val ACTION_OPEN_PLAYER = "com.peace.nativeapp.OPEN_PLAYER"
         const val ACTION_PLAY = "play"
         const val ACTION_STOP = "stop"
         const val ACTION_EQ = "eq"

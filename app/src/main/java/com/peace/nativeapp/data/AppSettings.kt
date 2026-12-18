@@ -13,6 +13,7 @@ object AppSettings {
         appContext = ctx.applicationContext
         sp = ctx.applicationContext.getSharedPreferences("peace_settings", Context.MODE_PRIVATE)
         eqPresetState.value = getStr("eq_preset", "原音")
+        flowBackgroundState.value = get("flow_background", true)
     }
 
     private fun get(key: String, def: Boolean) = sp?.getBoolean(key, def) ?: def
@@ -29,6 +30,12 @@ object AppSettings {
     var liquidGlass: Boolean
         get() = get("liquid_glass", true)
         set(v) = put("liquid_glass", v)
+
+    // 播放页流光动态背景：开=Apple 流光，关=静态渐变（State 供播放页实时联动）
+    val flowBackgroundState = mutableStateOf(get("flow_background", true))
+    var flowBackground: Boolean
+        get() = flowBackgroundState.value
+        set(v) { put("flow_background", v); flowBackgroundState.value = v }
 
     // 外观模式：跟随系统 / 深色 / 浅色
     var themeMode: String

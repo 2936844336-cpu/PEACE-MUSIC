@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- 音频输出设备识别与系统音量调节（投屏/蓝牙耳机面板） -->
+    <uses-permission android:name="android.permission.BLUETOOTH"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <application android:name=".PeaceApplication" android:allowBackup="true" android:label="PEACE MUSIC"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.PeaceNative" android:hardwareAccelerated="true"

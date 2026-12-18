@@ -770,26 +770,36 @@ object ApiClient {
      * 封面 URL 规整：酷我/酷狗搜索返回的是缩略图（酷我 wmvpic/324、酷狗 stdmusic/150），
      * 直接显示在搜索结果/专辑/播放页会糊。这两个图床的尺寸段可直接替换放大，
      * 实测酷我支持 500、酷狗支持 500，均返回高清图。其它平台原样返回。
+     *
+     * 列表/缩略图统一走这里（size=500，省流量）。
      */
-    fun imageUrl(url: String): String {
+    fun imageUrl(url: String): String = sizedCoverUrl(url, 500)
+
+    /**
+     * 播放页大图 / 流光背景专用高清封面。
+     * 服务端返回的酷狗封面是 stdmusic/400（实测 500x500 在 3x 屏播放页约 300dp≈900px 会糊），
+     * 图床实测 stdmusic / singerimg 均支持到 1000、2000，这里统一提到 1000（1000x1000 足够清晰）。
+     * 仅播放页使用，列表小图仍走 imageUrl(500) 避免全列表下载大图。
+     */
+    fun hdCoverUrl(url: String): String = sizedCoverUrl(url, 1000)
+
+    /** 按指定尺寸档位重写酷狗/酷我图床 URL；其它平台原样返回。 */
+    private fun sizedCoverUrl(url: String, size: Int): String {
         if (url.isEmpty()) return url
-        // 酷狗高清：/stdmusic/150/ → /stdmusic/500/（原正则误写成匹配反斜杠，从未命中）
-        val kg = Regex("(/stdmusic/)(\\d+)(/)").replace(url) { m ->
-            m.groupValues[1] + "500" + m.groupValues[3]
+        // 酷狗 stdmusic / custom / singerimg 自建封面：尺寸段 → size
+        // （singerimg 用于纯音乐/歌手图，之前遗漏导致这类封面一直糊）
+        for (seg in arrayOf("/stdmusic/", "/custom/", "/singerimg/")) {
+            val re = Regex("(" + Regex.escape(seg) + ")(\\d+)(/)")
+            val changed = re.replace(url) { m -> m.groupValues[1] + size + m.groupValues[3] }
+            if (changed != url) return changed
         }
-        if (kg != url) return kg
-        // 酷狗 custom 自建歌单封面：/custom/150/ → /custom/500/
-        val kc = Regex("(/custom/)(\\d+)(/)").replace(url) { m ->
-            m.groupValues[1] + "500" + m.groupValues[3]
-        }
-        if (kc != url) return kc
-        // 酷我高清：/wmvpic/324/ → /wmvpic/500/
+        // 酷我 wmvpic：/wmvpic/324/ → /wmvpic/{size}/
         val kw = Regex("(/wmvpic/)(\\d+)(/)").replace(url) { m ->
-            m.groupValues[1] + "500" + m.groupValues[3]
+            m.groupValues[1] + size + m.groupValues[3]
         }
         if (kw != url) return kw
-        // 占位符兜底：{size} → 500
-        if (url.contains("{size}")) return url.replace("{size}", "500")
+        // 占位符兜底：{size} → size
+        if (url.contains("{size}")) return url.replace("{size}", size.toString())
         return url
     }
     /** 网站图片代理（备用：个别图床直连失败时可回退；canvas 取色同源也可用） */

@@ -21,33 +21,32 @@ fun List<LyricLine>.toSyncedLyrics(
     return SyncedLyrics(
         lines.mapIndexed { index, line ->
             val lineStart = line.startMs
-            // 逐字行最后一个字的真实结束时刻（= 人声唱完的时刻）。
+            // 下一行歌词开始时刻（行级行兜底用）。
+            val nextLineStart = lines.getOrNull(index + 1)?.startMs ?: -1L
+
+            // 对齐 SP（Sonify 正确实现 LyricRenderCache.toKaraokeLine）的间奏判定：
+            // 库的 LyricsPlaybackTimeline 用「本行 start - 上一行 end > 5000ms」判定间奏
+            // 并插入三点动画 + leadingHeight。Spotify/SP 的做法是【完全忠实歌词原始时间戳】：
+            //   逐字行 end = 最后一个字的真实结束时刻；
+            //   行级行 end = 下一行 start（兜底）。
+            // 绝不为"制造/暴露"间隙而人为改动 end —— 那正是误判的根源（把普通行之间
+            // 的正常留白放大成假间奏，三点乱冒并把后续歌词撑到列表尾部）。
+            // 忠实原始数据后：只有真正的长留白（如《世间美好》15.3s、79.9s 两处）才触发三点。
             val lastWordEnd = if (line.words.isNotEmpty()) {
                 line.words.last().let { it.startMs + it.durationMs }
             } else -1L
-            // 下一行歌词开始时刻。
-            val nextLineStart = lines.getOrNull(index + 1)?.startMs ?: -1L
-            // 间奏/前奏三点动画（KaraokeLyricsView 内置 breathing dots）修复：
-            // 库的触发条件是「上一行 end 到本行 start 的间隙 > 5000ms」。若把 end 用
-            // durationMs（LRC 里被填成“到下一行 start”）算，间隙恒为 0，三点动画永不显示。
-            // 当最后一个字唱完、到下一句之间留白超过 5.2s（库的判定阈值是 >5000ms，
-            // 留 200ms 余量）时，把 lineEnd 收回字的真实结束时刻，把间隙暴露给库 →
-            // 间奏区左对齐显示三个依次呼吸跳动的圆点。
-            // 间隙不足时仍用 durationMs，保持原有逐字高亮节奏不受影响。
-            val lineEnd = if (lastWordEnd > 0 && nextLineStart > 0 &&
-                nextLineStart - lastWordEnd >= 5200L
-            ) {
-                lastWordEnd.coerceAtLeast(lineStart + 300L)
-            } else if (line.durationMs > 0) {
-                lineStart + line.durationMs
-            } else if (lastWordEnd > 0) {
-                lastWordEnd.coerceAtLeast(lineStart + 1000L)
+            val lineEnd = if (lastWordEnd > lineStart) {
+                // 逐字行：末字真实结束时刻，忠实原始时间戳
+                lastWordEnd
             } else {
-                nextLineStart.coerceAtLeast(lineStart + 1000L)
-                    .takeIf { it > 0 } ?: (lineStart + 5000L)
+                // 行级行（LRC / 无逐字）：用下一行 start 兜底（库要求 end > start 才建焦点行）
+                if (nextLineStart > lineStart) nextLineStart
+                else if (line.durationMs > 0) lineStart + line.durationMs
+                else lineStart + 3000L
             }
 
-            // 主歌词逐字音节：保持原文，不掺杂任何罗马音（库的逐字渲染会忽略 syllable 内的 \n）
+            // 主歌词逐字音节：起点 = 上一个字结束时间（SP 同款），保证逐字高亮与人声对齐；
+            // 保持原文，不掺杂任何罗马音（库的逐字渲染会忽略 syllable 内的 \n）。
             val syllables = if (line.words.isNotEmpty()) {
                 var cursor = lineStart
                 line.words.map { w ->

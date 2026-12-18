@@ -231,6 +231,7 @@ fun HistoryPanel(
     audioBadge: String = "",
     onAddSimilar: () -> Unit = {},
     onPlaySong: (Song) -> Unit = {},
+    onMore: () -> Unit = {},
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
     // 播放模式以 PlayerController 为唯一源：PC 0单曲 1列表 2随机 3无限
@@ -240,6 +241,8 @@ fun HistoryPanel(
     // 收藏状态：与服务器/资料库实时同步
     val favKeys by com.peace.nativeapp.data.FavBridge.keys.collectAsState()
     val isFav = favKeys.contains(song.key)
+    // 流光背景复用低清 500 档（列表/播放页已缓存、秒出），避免用高清触发二次下载空窗闪烁；
+    // 流光会被降采样铺满，低清足够且与底层播放页流光同源同步。
     val cover = if (song.cover.isNotEmpty()) ApiClient.imageUrl(song.cover) else null
     // 封面点击返回播放页：面板缩放淡出过渡
     var closing by remember { mutableStateOf(false) }
@@ -261,8 +264,25 @@ fun HistoryPanel(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(coverGradient(c1, c2))
+    // 播放列表面板与播放页共享同一套流光背景：进程级全局时钟（相位连续）+ 封面进程级缓存，
+    // revealMs=0 让面板弹出即显示与底层完全同步的流光，避免「纯色→流光」的淡入闪屏。
+    // 关闭「流光动态背景」开关时回退到原来的取色纯色渐变，行为与播放页一致。
+    val queueFlowEnabled by com.peace.nativeapp.data.AppSettings.flowBackgroundState
+    val queueFlowCover = rememberCoverBitmap(if (queueFlowEnabled) cover else null)
+    Box(Modifier.fillMaxSize()
         .graphicsLayer { scaleX = closeScale; scaleY = closeScale; alpha = closeAlpha }) {
+        if (queueFlowEnabled) {
+            AppleFlowBackground(
+                coverBitmap = queueFlowCover,
+                c1 = c1,
+                c2 = c2,
+                animate = playing,
+                revealMs = 0,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(Modifier.fillMaxSize().background(coverGradient(c1, c2)))
+        }
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 22.dp).padding(top = 14.dp, bottom = 8.dp)) {
             // 顶部把手已移除（用户要求删掉小白条）
             // 歌曲信息行
@@ -287,7 +307,7 @@ fun HistoryPanel(
                         colorFilter = ColorFilter.tint(Color.White))
                 Spacer(Modifier.width(10.dp))
                 Image(painterResource(R.drawable.ic_nowplaying_more), "更多",
-                    Modifier.size(28.dp).clickable { /* 播放列表面板更多：暂无独立菜单 */ },
+                    Modifier.size(28.dp).clickable { onMore() },
                     colorFilter = ColorFilter.tint(Color.White))
             }
             Spacer(Modifier.height(18.dp))
