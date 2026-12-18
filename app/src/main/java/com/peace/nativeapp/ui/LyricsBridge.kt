@@ -21,13 +21,30 @@ fun List<LyricLine>.toSyncedLyrics(
     return SyncedLyrics(
         lines.mapIndexed { index, line ->
             val lineStart = line.startMs
-            val lineEnd = if (line.durationMs > 0) {
+            // 逐字行最后一个字的真实结束时刻（= 人声唱完的时刻）。
+            val lastWordEnd = if (line.words.isNotEmpty()) {
+                line.words.last().let { it.startMs + it.durationMs }
+            } else -1L
+            // 下一行歌词开始时刻。
+            val nextLineStart = lines.getOrNull(index + 1)?.startMs ?: -1L
+            // 间奏/前奏三点动画（KaraokeLyricsView 内置 breathing dots）修复：
+            // 库的触发条件是「上一行 end 到本行 start 的间隙 > 5000ms」。若把 end 用
+            // durationMs（LRC 里被填成“到下一行 start”）算，间隙恒为 0，三点动画永不显示。
+            // 当最后一个字唱完、到下一句之间留白超过 5.2s（库的判定阈值是 >5000ms，
+            // 留 200ms 余量）时，把 lineEnd 收回字的真实结束时刻，把间隙暴露给库 →
+            // 间奏区左对齐显示三个依次呼吸跳动的圆点。
+            // 间隙不足时仍用 durationMs，保持原有逐字高亮节奏不受影响。
+            val lineEnd = if (lastWordEnd > 0 && nextLineStart > 0 &&
+                nextLineStart - lastWordEnd >= 5200L
+            ) {
+                lastWordEnd.coerceAtLeast(lineStart + 300L)
+            } else if (line.durationMs > 0) {
                 lineStart + line.durationMs
-            } else if (line.words.isNotEmpty()) {
-                line.words.last().let { it.startMs + it.durationMs }.coerceAtLeast(lineStart + 1000)
+            } else if (lastWordEnd > 0) {
+                lastWordEnd.coerceAtLeast(lineStart + 1000L)
             } else {
-                lines.getOrNull(index + 1)?.startMs?.coerceAtLeast(lineStart + 1000)
-                    ?: (lineStart + 5000)
+                nextLineStart.coerceAtLeast(lineStart + 1000L)
+                    .takeIf { it > 0 } ?: (lineStart + 5000L)
             }
 
             // 主歌词逐字音节：保持原文，不掺杂任何罗马音（库的逐字渲染会忽略 syllable 内的 \n）
