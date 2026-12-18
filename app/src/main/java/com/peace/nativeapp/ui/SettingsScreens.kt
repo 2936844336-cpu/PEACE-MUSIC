@@ -79,6 +79,9 @@ fun SettingsScreen(
     onBackgroundSettings: () -> Unit = {},
     onDefaultQualityApplied: () -> Unit = {},
     onDebugConsole: () -> Unit = {},
+    onLxManager: () -> Unit = {},
+    onDataStorage: () -> Unit = {},
+    onUserInterface: () -> Unit = {},
 ) {
     val isDark = currentIsDark.value
     val bg = if (isDark) DarkBg else LightBg
@@ -153,9 +156,20 @@ fun SettingsScreen(
     var lockScreenLyric by remember { mutableStateOf(AppSettings.lockScreenLyric) }
     var haptics by remember { mutableStateOf(AppSettings.haptics) }
     var themeMode by remember { mutableStateOf(AppSettings.themeMode) }
+    var homePlatform by remember { mutableStateOf(AppSettings.homePlatform) }
+    var homePlatformMenu by remember { mutableStateOf(false) }
     var adminNotice by remember { mutableStateOf(false) }
     var adminRelease by remember { mutableStateOf(false) }
     var showDefaultQuality by remember { mutableStateOf(false) }
+    // 二级菜单：null=主设置页；否则为分类 key（播放/歌词/通用/首页音源）
+    var subPage by remember { mutableStateOf<String?>(null) }
+    val subTitle = when (subPage) {
+        "playback" -> "播放与音质"
+        "lyric" -> "歌词"
+        "general" -> "通用"
+        "home" -> "首页与音源"
+        else -> "设置"
+    }
 
     val backTick = rememberTick()
     Column(Modifier.fillMaxSize().background(bg).statusBarsPadding()) {
@@ -163,15 +177,17 @@ fun SettingsScreen(
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).clip(CircleShape).background(if (isDark) Color(0xFF2A2A30) else Color(0xFFE5E5EA))
-                .clickable { backTick(); onBack() }, Alignment.Center) {
+                .clickable { backTick(); if (subPage != null) subPage = null else onBack() }, Alignment.Center) {
                 Image(painterResource(R.drawable.ic_back_web), "返回", Modifier.size(20.dp),
                     colorFilter = ColorFilter.tint(fg))
             }
             Spacer(Modifier.width(12.dp))
-            Text("设置", color = fg, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(subTitle, color = fg, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         }
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 96.dp)) {
+        if (subPage == null) {
+            // ===== 主设置页：分组入口 =====
             // 账户卡
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                 .clip(RoundedCornerShape(14.dp)).background(card)
@@ -203,100 +219,46 @@ fun SettingsScreen(
 
             SectionLabel("外观", fg2)
             GroupCard(card) {
-                ToggleRow("苹方字体（内置）", "开=苹方+日文假名适配，关=系统默认字体", !useSystemFont, fg, fg2) {
-                    useSystemFont = !useSystemFont; AppSettings.useSystemFont = useSystemFont; refreshTheme()
-                }
-                ToggleRow("液态玻璃效果", "折射背后内容，关闭则为混色磨砂", liquid, fg, fg2) {
-                    liquid = !liquid; AppSettings.liquidGlass = liquid; refreshTheme()
-                }
-                ValueRow("外观模式", themeMode, fg, fg2) {
-                    themeMode = when (themeMode) { "跟随系统" -> "深色"; "深色" -> "浅色"; else -> "跟随系统" }
-                    AppSettings.themeMode = themeMode; refreshTheme()
+                ValueRow("用户界面", when (themeMode) {
+                    "跟随系统" -> "自动 · 跟随系统"
+                    "深色" -> "深色"
+                    else -> "浅色"
+                }, fg, fg2) { onUserInterface() }
+            }
+
+            SectionLabel("首页与音源", fg2)
+            GroupCard(card) {
+                ValueRow("首页与音源", when (homePlatform) { "kugou" -> "酷狗概念版"; else -> "网易云音乐" }, fg, fg2) {
+                    subPage = "home"
                 }
             }
 
-            SectionLabel("音质与音效", fg2)
+            SectionLabel("播放与音质", fg2)
             GroupCard(card) {
-                ValueRow("默认音质",
-                    "WLAN ${qualityShortName(AppSettings.defaultQualityWifi)} · 流量 ${qualityShortName(AppSettings.defaultQualityMobile)}",
-                    fg, fg2) { showDefaultQuality = true }
-                ToggleRow("音质标识显示", "", qualityBadge, fg, fg2) {
-                    qualityBadge = !qualityBadge; AppSettings.qualityBadge = qualityBadge
-                }
-                ToggleRow("显示音质检测器", "开=档位+实时检测一起显示；关=只显示无损波浪图标+音质(居中)", showQualityDetector, fg, fg2) {
-                    showQualityDetector = !showQualityDetector; AppSettings.showQualityDetector = showQualityDetector
-                }
-                ToggleRow("智能音效", "按歌曲曲风自动匹配 EQ", smartEq, fg, fg2) {
-                    smartEq = !smartEq; AppSettings.smartEq = smartEq
-                }
+                ValueRow("播放与音质", "音质 · 音效 · 下载", fg, fg2) { subPage = "playback" }
             }
 
             SectionLabel("歌词", fg2)
             GroupCard(card) {
-                ToggleRow("强制云端音源", "开=只用在线标准罗马音(推荐)，关=本地转换兜底", forceCloudRomaji, fg, fg2) {
-                    forceCloudRomaji = !forceCloudRomaji; AppSettings.forceCloudRomaji = forceCloudRomaji
-                    com.peace.nativeapp.data.MainViewModel.refreshLyricGlobal()
-                }
-            }
-
-            SectionLabel("下载", fg2)
-            GroupCard(card) {
-                // 管理员后门：仅账号 2936844336 可见，控制播放器菜单里的"下载歌曲"入口显隐
-                if (me.username == "2936844336" || me.isRoot) {
-                    ToggleRow("下载功能（管理员）", "开启后所有用户播放页显示下载入口", downloadOn, fg, fg2) {
-                        downloadOn = !downloadOn; AppSettings.downloadEnabled = downloadOn
-                    }
-                }
-                ToggleRow("允许按流量下载", "", mobileDl, fg, fg2) {
-                    mobileDl = !mobileDl; AppSettings.mobileDownload = mobileDl
-                }
-                ValueRow("下载位置", if (dirName.isNotEmpty()) dirName else "保存到设备「下载」目录", fg, fg2) {
-                    dirLauncher.launch(null)
-                }
+                ValueRow("歌词", "音源 · 锁屏歌词", fg, fg2) { subPage = "lyric" }
             }
 
             SectionLabel("通用", fg2)
             GroupCard(card) {
-                ToggleRow("自动播放", "打开 App 时继续上次播放", autoPlay, fg, fg2) {
-                    autoPlay = !autoPlay; AppSettings.autoPlay = autoPlay
-                }
-                ToggleRow("点击振动反馈", "按钮与卡片点击的轻振动", haptics, fg, fg2) {
-                    haptics = !haptics; AppSettings.haptics = haptics
-                }
-                ToggleRow("允许与其他应用同时播放", "关=其他音乐App播放时本App暂停（推荐）", allowMultiAudio, fg, fg2) {
-                    allowMultiAudio = !allowMultiAudio; AppSettings.allowMultiAudio = allowMultiAudio
-                    com.peace.nativeapp.player.PlayerController.refreshAudioFocus()
-                }
-                ToggleRow("锁屏歌词", "在锁屏/通知栏显示当前歌词行", lockScreenLyric, fg, fg2) {
-                    lockScreenLyric = !lockScreenLyric; AppSettings.lockScreenLyric = lockScreenLyric
-                    com.peace.nativeapp.player.PlayerController.refreshLockScreenLyric(lockScreenLyric)
-                }
-            }
-
-            SectionLabel("存储", fg2)
-            GroupCard(card) {
-                ValueRow("清理缓存", "歌词 ${com.peace.nativeapp.data.LyricCache.count()} 首 · 点击清理", fg, fg2, {
-                    com.peace.nativeapp.data.LyricCache.clearAll()
-                    onClearCache()
-                })
-            }
-
-            SectionLabel("后台播放", fg2)
-            GroupCard(card) {
-                ValueRow("后台播放设置", "开启自启动 / 后台运行 / 省电无限制", fg, fg2, onBackgroundSettings)
+                ValueRow("通用", "振动反馈 · 数据与储存", fg, fg2) { subPage = "general" }
             }
 
             if (me.isRoot) {
-                SectionLabel("管理员", fg2)
+                SectionLabel("诊断", fg2)
                 GroupCard(card) {
                     ValueRow("公告管理", "发布公告、查看阅读情况", fg, fg2) { adminNotice = true }
                     ValueRow("版本发布设置", "强制更新与更新日志", fg, fg2) { adminRelease = true }
+                    LxEngineSelfTestRow(fg, fg2)
                 }
             }
 
             SectionLabel("关于", fg2)
             GroupCard(card) {
-                ValueRow("检查更新", "当前版本 v$appVersionName", fg, fg2, onCheckUpdate)
                 ValueRow("关于 PEACE MUSIC", "v$appVersionName", fg, fg2, onAbout)
             }
 
@@ -310,6 +272,117 @@ fun SettingsScreen(
                         if (debugTapCount >= 5) { debugTapCount = 0; onDebugConsole() }
                     },
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+
+        } else {
+            // ===== 分类二级页 =====
+            when (subPage) {
+                "playback" -> {
+                    SectionLabel("音质", fg2)
+                    GroupCard(card) {
+                        ValueRow("默认音质",
+                            "WLAN ${qualityShortName(AppSettings.defaultQualityWifi)} · 流量 ${qualityShortName(AppSettings.defaultQualityMobile)}",
+                            fg, fg2) { showDefaultQuality = true }
+                        ToggleRow("音质标识显示", "", qualityBadge, fg, fg2) {
+                            qualityBadge = !qualityBadge; AppSettings.qualityBadge = qualityBadge
+                        }
+                        ToggleRow("显示音质检测器", "开=档位+实时检测；关=只显示无损波浪+音质", showQualityDetector, fg, fg2) {
+                            showQualityDetector = !showQualityDetector; AppSettings.showQualityDetector = showQualityDetector
+                        }
+                    }
+                    SectionLabel("音效与播放", fg2)
+                    GroupCard(card) {
+                        ToggleRow("智能音效", "按歌曲曲风自动匹配 EQ", smartEq, fg, fg2) {
+                            smartEq = !smartEq; AppSettings.smartEq = smartEq
+                        }
+                        ToggleRow("自动播放", "打开 App 时继续上次播放", autoPlay, fg, fg2) {
+                            autoPlay = !autoPlay; AppSettings.autoPlay = autoPlay
+                        }
+                        ToggleRow("允许与其他应用同时播放", "关=其他音乐App播放时本App暂停（推荐）", allowMultiAudio, fg, fg2) {
+                            allowMultiAudio = !allowMultiAudio; AppSettings.allowMultiAudio = allowMultiAudio
+                            com.peace.nativeapp.player.PlayerController.refreshAudioFocus()
+                        }
+                    }
+                    SectionLabel("下载", fg2)
+                    GroupCard(card) {
+                        ToggleRow("允许按流量下载", "", mobileDl, fg, fg2) {
+                            mobileDl = !mobileDl; AppSettings.mobileDownload = mobileDl
+                        }
+                        ValueRow("下载位置", if (dirName.isNotEmpty()) dirName else "保存到设备「下载」目录", fg, fg2) {
+                            dirLauncher.launch(null)
+                        }
+                        if (me.username == "2936844336" || me.isRoot) {
+                            ToggleRow("下载功能（管理员）", "开启后所有用户播放页显示下载入口", downloadOn, fg, fg2) {
+                                downloadOn = !downloadOn; AppSettings.downloadEnabled = downloadOn
+                            }
+                        }
+                    }
+                }
+                "lyric" -> {
+                    SectionLabel("歌词音源", fg2)
+                    GroupCard(card) {
+                        ToggleRow("强制云端音源", "开=只用在线标准罗马音(推荐)，关=本地转换兜底", forceCloudRomaji, fg, fg2) {
+                            forceCloudRomaji = !forceCloudRomaji; AppSettings.forceCloudRomaji = forceCloudRomaji
+                            com.peace.nativeapp.data.MainViewModel.refreshLyricGlobal()
+                        }
+                    }
+                    SectionLabel("锁屏", fg2)
+                    GroupCard(card) {
+                        ToggleRow("锁屏歌词", "在锁屏/通知栏显示当前歌词行", lockScreenLyric, fg, fg2) {
+                            lockScreenLyric = !lockScreenLyric; AppSettings.lockScreenLyric = lockScreenLyric
+                            com.peace.nativeapp.player.PlayerController.refreshLockScreenLyric(lockScreenLyric)
+                        }
+                    }
+                }
+                "general" -> {
+                    SectionLabel("交互", fg2)
+                    GroupCard(card) {
+                        ToggleRow("点击振动反馈", "按钮与卡片点击的轻振动", haptics, fg, fg2) {
+                            haptics = !haptics; AppSettings.haptics = haptics
+                        }
+                    }
+                    SectionLabel("存储", fg2)
+                    GroupCard(card) {
+                        ValueRow("数据与储存", "存储用量 · 分类缓存 · 上限设置", fg, fg2, onDataStorage)
+                    }
+                }
+                "home" -> {
+                    SectionLabel("首页", fg2)
+                    GroupCard(card) {
+                        val menuCtx = LocalContext.current
+                        Box {
+                            ValueRow("首页平台", when (homePlatform) { "kugou" -> "酷狗概念版"; else -> "网易云音乐" }, fg, fg2) {
+                                homePlatformMenu = true
+                            }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = homePlatformMenu,
+                                onDismissRequest = { homePlatformMenu = false },
+                                modifier = androidx.compose.ui.Modifier.background(card)
+                            ) {
+                                listOf("ncm" to "网易云音乐", "kugou" to "酷狗概念版").forEach { (key, label) ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(label, color = if (key == homePlatform) Color(0xFFFF3B30) else fg) },
+                                        onClick = {
+                                            Haptics.tick(menuCtx)
+                                            homePlatform = key
+                                            AppSettings.homePlatform = key
+                                            homePlatformMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    SectionLabel("音源", fg2)
+                    GroupCard(card) {
+                        ValueRow("音源管理", "导入落雪音源 / 部署包，本地解析搜索播放", fg, fg2) { onLxManager() }
+                    }
+                    SectionLabel("后台", fg2)
+                    GroupCard(card) {
+                        ValueRow("后台播放设置", "开启自启动 / 后台运行 / 省电无限制", fg, fg2, onBackgroundSettings)
+                    }
+                }
+            }
+        }
         }
 
         if (adminNotice) AdminNoticeSheet(fg, fg2, card) { adminNotice = false }
@@ -644,6 +717,63 @@ private fun QualitySection(
                             colorFilter = ColorFilter.tint(Color.White))
                     }
                 }
+            }
+        }
+    }
+}
+
+/** 管理员专用：验证内置 JS 音源引擎能否加载插件并跑通 search（结果以 Toast 显示） */
+@Composable
+fun LxEngineSelfTestRow(fg: Color, fg2: Color) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    ValueRow(
+        if (testing) "音源引擎自检中…" else "音源引擎自检",
+        "加载内置 JS 插件并搜索测试（管理员调试）", fg, fg2
+    ) {
+        testing = true
+        scope.launch {
+            val sb = StringBuilder()
+            try {
+                kotlinx.coroutines.withTimeout(60000) {
+                // 把 assets/lx 的插件复制到缓存目录
+                val dir = java.io.File(ctx.cacheDir, "lx-selftest")
+                dir.mkdirs()
+                val am = ctx.assets
+                val names = am.list("lx") ?: emptyArray()
+                sb.append("插件数:${names.size} ")
+                var engine: com.peace.nativeapp.lx.LXEngine? = null
+                var loaded: com.peace.nativeapp.lx.LXEngine.Plugin? = null
+                try {
+                    engine = com.peace.nativeapp.lx.LXEngine(ctx, dir)
+                    for (n in names) {
+                        val f = java.io.File(dir, n)
+                        am.open("lx/$n").use { input -> java.io.FileOutputStream(f).use { out -> input.copyTo(out) } }
+                        val diag = engine.loadPluginDiagnostic(f)
+                        val p = diag.first
+                        if (p != null && loaded == null) loaded = p
+                        sb.append("${n}:${if (p != null) "OK(${p.sources.size}源:${p.sources.joinToString(",").take(30)})" else "FAIL[${diag.second.take(50)}]"} ")
+                    }
+                    if (loaded == null) { sb.append("| 无插件加载成功") }
+                    else {
+                        // 用 kw 源搜"周杰伦"
+                        val r = engine.search(loaded!!, "kw", "周杰伦", 1)
+                        sb.append("| search全文=${(r?.toString() ?: "null").take(150)} ")
+                    }
+                } finally { engine?.close() }
+                }
+            } catch (e: Exception) {
+                sb.append("| 异常:${e.message?.take(40)}")
+            }
+            testing = false
+            val full = sb.toString()
+            try {
+                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("音源自检结果", full))
+                android.widget.Toast.makeText(ctx, "自检完成，结果已复制，请粘贴发我", android.widget.Toast.LENGTH_LONG).show()
+            } catch (e2: Exception) {
+                android.widget.Toast.makeText(ctx, full.take(200), android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }

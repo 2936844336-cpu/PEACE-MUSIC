@@ -2,10 +2,12 @@ package com.peace.nativeapp.data
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainViewModel : ViewModel() {
     private val _hotSongs = MutableStateFlow<List<Song>>(emptyList())
@@ -111,6 +113,39 @@ class MainViewModel : ViewModel() {
     private suspend fun resolvePlayable(song: com.peace.nativeapp.data.Song): Pair<String, String> {
         // 本地音乐：直接返回文件 URI，不走网络音源解析
         if (song.isLocal) return song.localUri to "local"
+        // 酷狗本机登录（Sonify so）：凭证/设备指纹都在本机，用它取酷狗播放地址，绕开服务端机房IP风控
+        if (song.platform == "kugou" || song.platform == "lx_kugou") {
+            val kgHash = song.songId.split("|")[0]
+            if (kgHash.isNotBlank()) {
+                val kgLv = when (com.peace.nativeapp.ui.qualityLevelFor(_qualityLevel.value, "kugou")) {
+                    "flac", "lossless", "hires", "jymaster" -> "flac"
+                    "320", "exhigh" -> "320"
+                    else -> "128"
+                }
+                val soUrl = try {
+                    yos.music.player.native.KugouApiService.resolvePlayUrl(kgHash, kgLv)
+                } catch (e: Exception) { null }
+                if (!soUrl.isNullOrEmpty()) return soUrl to _qualityLevel.value
+            }
+        }
+        // 导入本地音源后，播放只用音源解析，绝不回退云端（用户策略：导入音源 → 播放不走云端）
+        // 不预判断 hasPlugins（首次加载前为 false），直接尝试，内部会 ensureLoaded
+        if (com.peace.nativeapp.data.AppSettings.localSourceEnabled) {
+            val localUrl = try {
+                if (song.platform.startsWith("lx_"))
+                    com.peace.nativeapp.lx.LxManager.resolveUrl(song, _qualityLevel.value)
+                else {
+                    // 云端搜到的歌有准确 songId：优先内置星海按 ID 精确取原唱（服务端同款，支持VIP完整版），
+                    // 不遍历那十多个按名搜索的插件（其中一个错误解析就会返回翻唱/错歌）。
+                    // 按 ID 取不到时，才退回插件按名搜索兜底。
+                    val byId = com.peace.nativeapp.lx.LxManager.resolveById(song.platform, song.songId, _qualityLevel.value, song.name, song.artistText)
+                    if (!byId.isNullOrEmpty()) byId
+                    else com.peace.nativeapp.lx.LxManager.resolveByKeyword(song.name, song.artistText, _qualityLevel.value)
+                }
+            } catch (e: Exception) { null }
+            // 本地音源解析成功 → 用本地；失败 → 直接返回空，由上层提示"音源未匹配"，不再走云端
+            return if (!localUrl.isNullOrEmpty()) localUrl to _qualityLevel.value else "" to _qualityLevel.value
+        }
         val desired = _qualityLevel.value
         for (key in com.peace.nativeapp.ui.qualityFallbackOrder(desired)) {
             val level = com.peace.nativeapp.ui.qualityLevelFor(key, song.platform)
@@ -125,6 +160,16 @@ class MainViewModel : ViewModel() {
                 }
                 return result!!.url!! to key
             }
+        }
+        // 会员音源兜底：本平台（含服务端）取不到时，按已有会员优先级
+        // [绿钻>酷狗>网易云] 跨平台找同名同歌手歌曲播放（歌手严格一致，不串翻唱；
+        // 酷狗与 QQ 同腾讯曲库优先，网易云无版权会出翻唱，排最后）。
+        // 本平台有会员的歌在前面已用本平台官方接口精确取址，这里只处理"本平台无会员/取不到"的情况。
+        if (AppSettings.vipFallbackEnabled) {
+            val fallback = try {
+                com.peace.nativeapp.data.VipFallbackResolver.resolve(song, desired)
+            } catch (e: Exception) { null }
+            if (!fallback.isNullOrEmpty()) return fallback to desired
         }
         return "" to desired
     }
@@ -178,6 +223,52 @@ class MainViewModel : ViewModel() {
     // 首页专属精选推荐（网易云"私人漫游"精选歌单，真实数据）
     private val _vipRecommend = MutableStateFlow<List<Song>>(emptyList())
     val vipRecommend: StateFlow<List<Song>> = _vipRecommend.asStateFlow()
+    // 首页私人电台歌曲池：SP 同款，酷狗走本机 /personal/fm，网易云走本地每日推荐
+    private val _fmSongs = MutableStateFlow<List<Song>>(emptyList())
+    val fmSongs: StateFlow<List<Song>> = _fmSongs.asStateFlow()
+
+    /**
+     * 更新私人电台列表：合并去重后写入共享状态并落盘。
+     * 首页卡片与二级页共用 _fmSongs，写这里即可让两处同步；落盘保证退出重进保留。
+     */
+    fun updateFmSongs(platform: String, songs: List<Song>) {
+        if (songs.isEmpty()) return
+        // 平台护栏：只接受「当前首页平台」的数据。切换平台后，旧平台的在途异步请求
+        // 回来时 platform 已不匹配，直接丢弃——避免切到网易云却混进酷狗歌（音质只有无损、
+        // 没有超清母带）。这是电台串台的根因修复。
+        if (platform != AppSettings.homePlatform) return
+        val merged = LinkedHashMap<String, Song>()
+        _fmSongs.value.filter { it.platform == platform }.forEach { merged[it.key] = it }
+        songs.filter { it.platform == platform }.forEach { merged[it.key] = it }  // 同平台新数据覆盖同 key 去重
+        val list = merged.values.toList()
+        _fmSongs.value = list
+        FmRadioStore.save(platform, list)
+    }
+
+    /** 冷启动从本机恢复电台列表（无网络也能秒显，避免回到旧数据）。 */
+    private fun restoreFmSongs() {
+        val platform = AppSettings.homePlatform
+        val cached = FmRadioStore.load(platform).filter { it.platform == platform }
+        if (cached.isNotEmpty()) _fmSongs.value = cached
+    }
+
+    /**
+     * 电台「更新一批」：重启 APP / 下拉刷新时按当前平台拉一批新歌，
+     * 合并去重追加到现有池（不冲掉已累加的列表），写回共享状态并落盘。
+     * 用户不再需要手动「换一批」按钮——按钮改为随机播放当前池。
+     */
+    fun refreshFm() {
+        viewModelScope.launch {
+            val platform = AppSettings.homePlatform
+            val fresh = withContext(Dispatchers.IO) {
+                try {
+                    if (platform == "kugou") KugouHomeRepository.personalFmFeed()
+                    else NeteaseProfileRepository.loadRadioSongs()
+                } catch (e: Exception) { emptyList() }
+            }
+            updateFmSongs(platform, fresh)
+        }
+    }
     // 首页新歌精选（网易云新歌榜 3779629，真实新歌）
     private val _newSongs = MutableStateFlow<List<Song>>(emptyList())
     val newSongs: StateFlow<List<Song>> = _newSongs.asStateFlow()
@@ -348,6 +439,8 @@ class MainViewModel : ViewModel() {
         // App 启动时按当前网络（WLAN/移动数据）应用默认音质档位（全平台通用）。
         // 之后用户手动切换的档位会保持，直到下次启动或再次修改默认音质。
         _qualityLevel.value = AppSettings.applyDefaultQualityByNetwork()
+        // 恢复本机持久化的私人电台列表（退出重进保留、首页卡片实时跟随）
+        restoreFmSongs()
         // App 重启后恢复上次播放歌曲的显示 + 静默准备好播放源（迷你播放器不再空白，
         // 且点播放按钮能立即续播；不自动出声）。
         restoreLastSong()?.let { s ->
@@ -394,6 +487,8 @@ class MainViewModel : ViewModel() {
             loadLibrary()
             loadCharts()
             loadPlaylists()
+            // 重启 APP 时更新一批私人电台新歌（合并去重，保留已累加列表）
+            refreshFm()
             if (ApiClient.token.isNotEmpty()) loadMe()
         }
     }
@@ -428,6 +523,16 @@ class MainViewModel : ViewModel() {
 
     fun pinPlaylist(id: String, pinned: Boolean) {
         viewModelScope.launch {
+            // 本机歌单（网易云/酷狗）：置顶状态存本地 MMKV，不走服务端
+            if (com.peace.nativeapp.data.KugouLocalPlaylists.playlists.value.any { it.id == id }) {
+                com.peace.nativeapp.data.KugouLocalPlaylists.setPinned(id, pinned)
+                return@launch
+            }
+            if (com.peace.nativeapp.data.NeteaseLocalPlaylists.playlists.value.any { it.id == id }) {
+                com.peace.nativeapp.data.NeteaseLocalPlaylists.setPinned(id, pinned)
+                return@launch
+            }
+            // 云端歌单（QQ 等）：走服务端
             ApiClient.pinPlaylist(id, pinned)
             loadPlaylists()
         }
@@ -450,40 +555,147 @@ class MainViewModel : ViewModel() {
             _libToast.value = ""
             var ncmCount = 0
             var qqCount = 0
+            var kgCount = 0
             var failed = 0
             var succeeded = 0
-            try {
-                val r1 = ApiClient.syncPlaylists()
-                if (r1 != null) {
+            var ncmError = ""
+            var qqError = ""
+            // 网易云：本机 cookie 登录时走本机 eapi（服务端已无网易云凭证）。
+            // 只刷歌单列表（fetchTracks=false）秒级完成；曲目在打开歌单时按需拉取，避免逐单拉全量导致分钟级卡顿。
+            if (com.peace.nativeapp.data.NeteaseLocalApi.isLoggedIn()) {
+                try {
+                    ncmCount = com.peace.nativeapp.data.NeteaseLocalPlaylists.sync(fetchTracks = false)
                     succeeded++
-                    ncmCount = try { org.json.JSONObject(r1).optInt("count", 0) } catch (e: Exception) { 0 }
-                } else failed++
-            } catch (e: Exception) { failed++ }
+                } catch (e: Exception) {
+                    failed++
+                    ncmError = e.message ?: "本机同步失败"
+                }
+            } else {
+                // 未本机登录：兼容走服务端（旧账号体系）
+                try {
+                    val r1 = ApiClient.syncPlaylists()
+                    val code = try { org.json.JSONObject(r1).optInt("code", -1) } catch (e: Exception) { -1 }
+                    if (r1 != null && code == 0) {
+                        succeeded++
+                        ncmCount = org.json.JSONObject(r1).optInt("count", 0)
+                    } else failed++
+                } catch (e: Exception) { failed++ }
+            }
+            // QQ：绿钻曲库走服务端（本机无 QQ 登录能力）
             try {
                 val r2 = ApiClient.syncQqPlaylists()
                 if (r2 != null) {
-                    succeeded++
-                    qqCount = try { org.json.JSONObject(r2).optInt("count", 0) } catch (e: Exception) { 0 }
+                    val jo = try { org.json.JSONObject(r2) } catch (e: Exception) { null }
+                    val code = jo?.optInt("code", -1) ?: -1
+                    if (code == 0) {
+                        succeeded++
+                        qqCount = jo?.optInt("count", 0) ?: 0
+                    } else {
+                        failed++
+                        qqError = jo?.optString("msg", "")?.takeIf { it.isNotBlank() } ?: "同步失败"
+                    }
                 } else failed++
-            } catch (e: Exception) { failed++ }
-            loadPlaylists()
+            } catch (e: Exception) {
+                failed++
+                qqError = e.message ?: "网络异常"
+            }
+            // 酷狗概念版：走本机 so（与资料库酷狗板块同源），不再走服务端（服务端已无酷狗凭证）。
+            // 未登录静默跳过，不计失败。只刷列表秒级完成。
+            if (yos.music.player.native.KugouApiService.isLoggedIn()) {
+                try {
+                    kgCount = com.peace.nativeapp.data.KugouLocalPlaylists.sync(fetchTracks = false)
+                    succeeded++
+                } catch (e: Exception) {
+                    failed++
+                }
+            }
+            // 拉云端歌单并按资料库页完全一致的规则合并，得到真实展示总数（避免 99 vs 116 不一致）
+            val cloud = runCatching { ApiClient.playlists() }.getOrDefault(emptyList())
+            val local = com.peace.nativeapp.data.NeteaseLocalPlaylists.playlists.value +
+                        com.peace.nativeapp.data.KugouLocalPlaylists.playlists.value
+            val merged = local + cloud.filter { cp -> local.none { it.id == cp.id } }
+            _playlists.value = merged
             _syncing.value = false
-            val total = ncmCount + qqCount
+            val total = merged.size
             _libToast.value = buildString {
                 append("同步完成：成功 $succeeded 个平台")
                 if (failed > 0) append("、失败 $failed 个平台")
                 append("，共 $total 个歌单")
+                if (ncmCount > 0) append("（网易云 $ncmCount）")
+                if (qqCount > 0) append("（QQ $qqCount）")
+                if (kgCount > 0) append("（酷狗 $kgCount）")
+                if (ncmError.isNotBlank()) append(" · 网易云：$ncmError")
+                if (qqError.isNotBlank()) append(" · QQ：$qqError")
             }
         }
     }
 
     /** 打开歌单详情 */
     fun openPlaylist(id: String, name: String, platformName: String) {
+        // 酷狗【本机】歌单：本地缓存读取 + 本机 so 播放，不经云端
+        if (com.peace.nativeapp.data.KugouLocalPlaylists.playlists.value.any { it.id == id && it.platform == "kugou" }) {
+            openKugouLocalPlaylist(id, name)
+            return
+        }
+        // 网易云【本机】歌单：本机 cookie eapi 同步到本地，优先读本地缓存，不经云端
+        if (com.peace.nativeapp.data.NeteaseLocalPlaylists.playlists.value.any { it.id == id && it.platform == "ncm" }) {
+            openNcmLocalPlaylist(id, name)
+            return
+        }
         // 立即显示二级页（加载中占位），避免点击后等待网络的延迟感
         _detailPage.value = Triple(name, "$platformName · 加载中…", emptyList())
         viewModelScope.launch {
             val songs = ApiClient.playlistDetail(id)
             // 只有当前仍停留在该歌单页时才更新（防止快速切换串页）
+            if (_detailPage.value?.first == name) {
+                _detailPage.value = Triple(name, "$platformName · ${songs.size} 首", songs)
+            }
+        }
+    }
+
+    /** 打开酷狗【本机】歌单：优先读 MMKV 缓存；缓存为空（几百首歌单同步未完成/失败）时实时从本机 so 拉一次，全程不经云端。 */
+    fun openKugouLocalPlaylist(id: String, name: String) {
+        val cached = com.peace.nativeapp.data.KugouLocalPlaylists.songsFor(id)
+        if (cached.isNotEmpty()) {
+            _detailPage.value = Triple(name, "酷狗概念版 · ${cached.size} 首（本机）", cached)
+            return
+        }
+        // 缓存空：显示加载中，实时从 so 拉全量后填充
+        _detailPage.value = Triple(name, "酷狗概念版 · 加载中…（本机）", emptyList())
+        viewModelScope.launch {
+            val fresh = com.peace.nativeapp.data.KugouLocalPlaylists.refreshTracks(id)
+            if (_detailPage.value?.first == name) {
+                _detailPage.value = Triple(name, "酷狗概念版 · ${fresh.size} 首（本机）", fresh)
+            }
+        }
+    }
+
+    /** 打开网易云【本机】歌单：优先读 MMKV 缓存；缓存为空时实时从本机 eapi 拉一次，全程不经云端。 */
+    fun openNcmLocalPlaylist(id: String, name: String) {
+        val cached = com.peace.nativeapp.data.NeteaseLocalPlaylists.songsFor(id)
+        if (cached.isNotEmpty()) {
+            _detailPage.value = Triple(name, "网易云 · ${cached.size} 首（本机）", cached)
+            return
+        }
+        _detailPage.value = Triple(name, "网易云 · 加载中…（本机）", emptyList())
+        viewModelScope.launch {
+            val fresh = com.peace.nativeapp.data.NeteaseLocalPlaylists.refreshTracks(id)
+            if (_detailPage.value?.first == name) {
+                _detailPage.value = Triple(name, "网易云 · ${fresh.size} 首（本机）", fresh)
+            }
+        }
+    }
+
+    /** 打开在线歌单（首页精选歌单等，直接走平台接口拉曲目，不经本地资料库） */
+    fun openOnlinePlaylist(id: String, name: String, platformName: String) {
+        _detailPage.value = Triple(name, "$platformName · 加载中…", emptyList())
+        viewModelScope.launch {
+            // 酷狗社区歌单：走本机 so /playlist/track/all?global_collection_id=，不经服务端
+            val songs = if (platformName == "酷狗概念版") {
+                KugouHomeRepository.communityPlaylistSongs(id)
+            } else {
+                ApiClient.playlist(id)
+            }
             if (_detailPage.value?.first == name) {
                 _detailPage.value = Triple(name, "$platformName · ${songs.size} 首", songs)
             }
@@ -498,12 +710,82 @@ class MainViewModel : ViewModel() {
         }
     }
 
+    /**
+     * 首页平台切换（网易云↔酷狗）：清空上一个平台的派生首页数据，再按新平台重新加载。
+     * loadCharts() 内部有 if(empty) 幂等保护（防冷启动封面二次跳变），不清空会导致
+     * 切换后新平台数据被旧数据挡住、只能重启 APP 才更新。这里显式清空后再加载即可实时生效。
+     */
+    fun switchHomePlatform() {
+        _vipRecommend.value = emptyList()
+        _featuredPlaylists.value = emptyList()
+        _newSongs.value = emptyList()
+        _newAlbums.value = emptyList()
+        _charts.value = emptyList()
+        _realtimeCharts.value = emptyList()
+        _fmSongs.value = emptyList()
+        // 恢复目标平台已落盘的电台列表；没有缓存则 loadCharts 会按新平台重新拉
+        restoreFmSongs()
+        loadHot()
+        loadRecommend()
+        loadCharts()
+        // 切到新平台后更新一批该平台电台新歌
+        refreshFm()
+    }
+
     fun loadCharts() {
         viewModelScope.launch {
+            val isKugou = AppSettings.homePlatform == "kugou"
+            // 网易云模式：只保留 ncm；酷狗模式：不过滤（下面走 so）
+            fun List<Song>.byPlatform(): List<Song> =
+                if (isKugou) this else filter { it.platform == "ncm" }
+
+            if (isKugou) {
+                // ===== 酷狗概念版：全部走本机 so 实时数据 =====
+                val daily = KugouHomeRepository.dailyRecommend()
+                val vip = KugouHomeRepository.vipRecommend()
+                var kgCharts = KugouHomeRepository.allCharts()
+                if (kgCharts.isEmpty()) {
+                    // 榜单接口解析不到时，用本机 so 的真实分区兜底，确保「新发现」页有酷狗概念版专属内容
+                    val buckets = mutableListOf<Triple<String, String, List<Song>>>()
+                    if (daily.isNotEmpty()) buckets += Triple("每日推荐", "酷狗概念版 · 每日推荐", daily)
+                    if (vip.isNotEmpty()) buckets += Triple("酷狗热歌", "酷狗概念版 · 热门推荐", vip)
+                    val niche = KugouHomeRepository.nicheTreasure()
+                    if (niche.isNotEmpty()) buckets += Triple("小众宝藏", "酷狗概念版 · 小众宝藏", niche)
+                    kgCharts = buckets
+                }
+                if (kgCharts.isNotEmpty()) {
+                    _realtimeCharts.value = kgCharts.map {
+                        com.peace.nativeapp.data.RealtimeChart("", it.first, it.second, it.third)
+                    }
+                    _charts.value = kgCharts
+                }
+                // 幂等写入：首屏数据一旦确定就不再被冷启动的第二次 loadCharts 覆盖，杜绝大卡封面二次跳变
+                if (vip.isNotEmpty() && _vipRecommend.value.isEmpty()) _vipRecommend.value = vip
+                if (daily.isNotEmpty()) {
+                    _newSongs.value = daily
+                    _newAlbums.value = daily
+                }
+                // 酷狗概念版：精选歌单 = SP 同款社区随机热榜歌单（本机 /top/playlist），不再用自建歌单
+                launch {
+                    val community = KugouHomeRepository.communityPlaylists()
+                    if (community.isNotEmpty()) _featuredPlaylists.value = community
+                }
+                // 酷狗概念版：私人电台 = SP 同款本机 /personal/fm 实时数据
+                // 仅在无本机缓存时拉全量并落盘；已有缓存则保留，避免首批5首冲掉已累加的几十首
+                launch {
+                    if (_fmSongs.value.isEmpty()) {
+                        val fm = try { KugouHomeRepository.personalFmFeed() } catch (e: Exception) { emptyList() }
+                        updateFmSongs("kugou", fm)
+                    }
+                }
+                return@launch
+            }
+
+            // ===== 网易云模式：服务端数据，剔除 QQ 混合 =====
             val result = mutableListOf<Triple<String, String, List<Song>>>()
             val ids = listOf("3778678" to "热歌榜", "19723756" to "飙升榜", "3779629" to "新歌榜")
             ids.forEach { (id, name) ->
-                val songs = ApiClient.playlist(id)
+                val songs = ApiClient.playlist(id).byPlatform()
                 if (songs.isNotEmpty()) {
                     result.add(Triple(name, id, songs))
                     // 首页真实数据：新歌榜→新歌精选
@@ -511,19 +793,66 @@ class MainViewModel : ViewModel() {
                 }
             }
             _charts.value = result
-            // 首页真实数据：专属精选推荐（原创榜）/ 本周新发行（新歌速递 diverse）
+            // 专属精选推荐 VIP 大卡：数据源换成 Kasumi 同款「每日推荐」
+            // （网易云官方 /api/v3/discovery/recommend/songs，匿名真实，每天按口味更新）。
+            // 替换掉原服务端 api/recommend 源；失败才回退到服务端数据。严格只留 ncm。
             launch {
-                _vipRecommend.value = ApiClient.playlist("2250011882")
-                    .ifEmpty { ApiClient.recommend().flatMap { it.second } }
+                // 幂等：冷启动 loadCharts 会被调用两次（init + MainActivity LaunchedEffect），
+                // 只有第一次写入生效，避免每日推荐封面被第二次请求二次替换造成闪跳。
+                if (_vipRecommend.value.isNotEmpty()) return@launch
+                val kasumiDaily = try {
+                    NeteaseProfileRepository.loadDailyRecommend().map { it.first }
+                        .filter { it.platform == "ncm" }
+                } catch (e: Exception) { emptyList() }
+                if (kasumiDaily.isNotEmpty()) {
+                    _vipRecommend.value = kasumiDaily
+                } else {
+                    val rec = ApiClient.recommend(fresh = true)
+                    val daily = rec.firstOrNull()?.second.orEmpty()
+                    val fallback = (daily.ifEmpty { rec.flatMap { it.second } })
+                        .filter { it.platform == "ncm" }
+                    if (fallback.isNotEmpty()) _vipRecommend.value = fallback
+                }
             }
             launch {
-                _newAlbums.value = ApiClient.playlist("2884035")
+                _newAlbums.value = ApiClient.recommend(fresh = true)
+                    .flatMap { it.second }.filter { it.platform == "ncm" }
                     .ifEmpty { _newSongs.value }
             }
-            // 首页精选歌单（真实网易云精选歌单广场）
-            launch { _featuredPlaylists.value = ApiClient.featuredPlaylists() }
-            // 首页实时榜单（QQ+网易云混合真实榜单）
-            launch { _realtimeCharts.value = ApiClient.charts() }
+            // 首页精选歌单：本地 /api/toplist 真实榜单（带真实 trackCount 100/200 与封面），
+            // 替换服务端 featured-playlists（无数量字段导致显示「0 首」）。失败才回退服务端。
+            launch {
+                val localPl = try { NeteaseProfileRepository.loadHomePlaylists() } catch (e: Exception) { emptyList() }
+                if (localPl.isNotEmpty()) {
+                    _featuredPlaylists.value = localPl
+                } else {
+                    val remote = ApiClient.featuredPlaylists()
+                    if (remote.isNotEmpty()) _featuredPlaylists.value = remote
+                }
+            }
+            // 首页实时榜单：Kasumi 同款本地 /api/toplist，真实实时榜单；失败回退服务端
+            launch {
+                val localTop = try { NeteaseProfileRepository.loadToplists() } catch (e: Exception) { emptyList() }
+                if (localTop.isNotEmpty()) {
+                    _charts.value = localTop
+                    // localTop 语义已统一为 (name, id, songs)；RealtimeChart 构造为 (id, name, subtitle, songs)，注意对齐顺序
+                    _realtimeCharts.value = localTop.map {
+                        com.peace.nativeapp.data.RealtimeChart(it.second, it.first, "网易云 · 实时榜单", it.third)
+                    }
+                } else {
+                    _realtimeCharts.value = ApiClient.charts().map {
+                        it.copy(songs = it.songs.filter { s -> s.platform == "ncm" })
+                    }.filter { it.songs.isNotEmpty() }
+                }
+            }
+            // 网易云私人电台：本地每日推荐（一次约30首）。仅在无本机缓存时拉全量并落盘；
+            // 已有缓存则保留，避免冷启动用新一批冲掉用户已累加/换过的列表。
+            launch {
+                if (_fmSongs.value.isEmpty()) {
+                    val fm = try { NeteaseProfileRepository.loadRadioSongs() } catch (e: Exception) { emptyList() }
+                    updateFmSongs("ncm", fm)
+                }
+            }
         }
     }
 
@@ -541,21 +870,59 @@ class MainViewModel : ViewModel() {
 
     fun loadRecommend() {
         viewModelScope.launch {
+            if (AppSettings.homePlatform == "kugou") {
+                // 酷狗：每日推荐 + 小众宝藏，两个分区实时走本机 so
+                val secs = mutableListOf<Pair<String, List<Song>>>()
+                val daily = KugouHomeRepository.dailyRecommend()
+                if (daily.isNotEmpty()) secs += "每日推荐" to daily
+                val niche = KugouHomeRepository.nicheTreasure()
+                if (niche.isNotEmpty()) secs += "小众宝藏佳作" to niche
+                if (secs.isNotEmpty()) {
+                    _recSections.value = secs
+                    return@launch
+                }
+            }
             val secs = ApiClient.recommend()
-            _recSections.value = secs
+            // 网易云模式：每个分区剔除 QQ，只留 ncm
+            val ncmSecs = secs.map { it.first to it.second.filter { s -> s.platform == "ncm" } }
+                .filter { it.second.isNotEmpty() }.toMutableList()
+            // 首页「每日推荐」跟随当前账号：用登录态个性化歌曲替换首个分区，公共数据仅作兜底
+            val personal = try { NeteaseProfileRepository.loadPersonalizedSongs() } catch (e: Exception) { emptyList() }
+            if (personal.isNotEmpty()) {
+                val title = ncmSecs.firstOrNull()?.first ?: "每日推荐"
+                val idx = if (ncmSecs.isNotEmpty()) 0 else -1
+                if (idx >= 0) ncmSecs[idx] = title to personal
+                else ncmSecs.add("每日推荐" to personal)
+            }
+            _recSections.value = ncmSecs
         }
     }
 
     fun loadHot() {
         viewModelScope.launch {
             _loading.value = true
+            // 首页平台分流：酷狗走本机 so 实时数据；网易云只保留服务端数据里的 ncm，剔除 QQ 混合
+            if (AppSettings.homePlatform == "kugou") {
+                val kg = KugouHomeRepository.vipRecommend()
+                if (kg.isNotEmpty()) {
+                    _hotSongs.value = kg
+                    _loading.value = false
+                    return@launch
+                }
+                // 酷狗接口失败：留空由 UI 兜底，不回落到混合数据
+                _hotSongs.value = emptyList()
+                _loading.value = false
+                return@launch
+            }
             var songs = ApiClient.hot()
-            // hot 失败/超时：用推荐分区的歌曲兜底，避免首页永久"加载中"
+            // hot 失败/超时：用实时推荐分区兜底（fresh=1），避免首页永久"加载中"
             if (songs.isEmpty()) {
-                val secs = ApiClient.recommend()
+                val secs = ApiClient.recommend(fresh = true)
                 songs = secs.flatMap { it.second }.distinctBy { it.key }
             }
-            _hotSongs.value = songs
+            // 网易云模式：严格只留 ncm，绝不回落混合数据（QQ 不掺杂）
+            val ncm = songs.filter { it.platform == "ncm" }
+            _hotSongs.value = ncm
             _loading.value = false
         }
     }
@@ -564,7 +931,13 @@ class MainViewModel : ViewModel() {
         if (query.isBlank()) return
         viewModelScope.launch {
             _loading.value = true
-            _searchResults.value = ApiClient.search(query, platform)
+            // 导入本地音源后：搜索也走插件（插件内部过滤翻唱、复刻服务端策略），
+            // 保证搜到的是干净的原唱结果，播放再按 songId 精确取址。
+            val local = if (com.peace.nativeapp.data.AppSettings.localSourceEnabled) {
+                try { com.peace.nativeapp.lx.LxManager.search(query) } catch (e: Exception) { emptyList() }
+            } else emptyList()
+            _searchResults.value = if (local.isNotEmpty()) local
+                else try { ApiClient.search(query, platform) } catch (e: Exception) { emptyList() }
             _loading.value = false
         }
     }
@@ -649,8 +1022,27 @@ class MainViewModel : ViewModel() {
         com.peace.nativeapp.player.PlayerController.playQueue(list, index) { s ->
             // 按目标档位解析，缺档位自动降级，返回实际播放档位
             val (url, _) = resolvePlayable(s)
-            if (url.isNotEmpty()) probeAudio(url, s)
-            url.ifEmpty { null }
+            if (url.isNotEmpty()) {
+                probeAudio(url, s)
+                url
+            } else {
+                // 明确可操作的提示（不再静默卡住）
+                _libToast.value = if (com.peace.nativeapp.data.AppSettings.localSourceEnabled)
+                    "「${s.name}」本地音源未解析到播放地址（已关闭云端播放）。可换 / 补充音源插件后重试。"
+                else {
+                    val plat = when (s.platform) {
+                        "qq" -> "QQ音乐（已尝试用你登录的网易云/酷狗会员兜底仍失败；可在对应App开通会员）"
+                        "ncm" -> "网易云音乐（已尝试会员兜底仍失败；非黑胶VIP仅30秒试听）"
+                        "kugou" -> {
+                            val why = try { yos.music.player.native.KugouApiService.lastResolveError } catch (e: Exception) { "" }
+                            if (why.isNotBlank()) "酷狗取址失败：$why" else "酷狗（需概念版VIP登录）"
+                        }
+                        else -> s.platform
+                    }
+                    "「${s.name}」暂无可播放源：$plat。可导入音源或在对应App登录会员。"
+                }
+                null
+            }
         }
     }
 

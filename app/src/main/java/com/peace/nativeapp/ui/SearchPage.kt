@@ -120,7 +120,11 @@ fun SearchPage(
         query = kw
         loading = true; searched = true
         scope.launch(Dispatchers.Main) {
-            val list = runCatching {
+            // 导入本地音源并开启后：搜索也走插件（插件酷狗优先取原唱、过滤翻唱）
+            val local = if (platform != "library" && com.peace.nativeapp.data.AppSettings.localSourceEnabled) {
+                runCatching { com.peace.nativeapp.lx.LxManager.search(kw) }.getOrDefault(emptyList())
+            } else emptyList()
+            val list = if (local.isNotEmpty()) local else runCatching {
                 if (platform == "library") ApiClient.librarySearch(kw) else ApiClient.search(kw, platform, 30)
             }.getOrDefault(emptyList())
             results = list
@@ -178,7 +182,11 @@ fun SearchPage(
             // 两个 tab
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(44.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight().clickable {
-                    tabLibrary = false; platform = lastPlatform; showPlatMenu = true
+                    // 只在从资料库切回来时恢复上次平台；当前已是平台页时保持用户当前选择的平台，
+                    // 否则一点下拉菜单就被重置回 lastPlatform（bug：选了酷狗再点菜单跳回旧平台）
+                    tabLibrary = false
+                    if (platform == "library") platform = lastPlatform
+                    showPlatMenu = true
                     if (query.isNotBlank()) doSearch(query)
                 },
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -272,7 +280,8 @@ fun SearchPage(
                             Column(Modifier.verticalScroll(rememberScrollState())) {
                                 SEARCH_PLATFORMS.forEach { p ->
                                     Row(Modifier.fillMaxWidth().clickable {
-                                        platform = p.key; AppSettings.searchPlatform = p.key; showPlatMenu = false
+                                        platform = p.key; lastPlatform = p.key
+                                        AppSettings.searchPlatform = p.key; showPlatMenu = false
                                         if (query.isNotBlank()) doSearch(query)
                                     }.padding(8.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         PlatformIcon(p.key, p.color, Modifier.size(26.dp))

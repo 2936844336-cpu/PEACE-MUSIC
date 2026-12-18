@@ -52,12 +52,12 @@ private fun openUrl(ctx: Context, url: String) {
 
 /** 关于页（二级）：图二 —— 图标横幅 + 软件信息 + 开发者 + 联系 + 致谢入口 */
 @Composable
-fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onReplayGuide: () -> Unit = {}) {
+fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onReplayGuide: () -> Unit = {}, onCheckUpdate: () -> Unit = {}) {
     val ctx = LocalContext.current
     val version = remember {
         try {
-            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "4.0.0 Next"
-        } catch (e: Exception) { "4.0.0 Next" }
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "4.0.1 Next"
+        } catch (e: Exception) { "4.0.1 Next" }
     }
     Column(
         Modifier.fillMaxSize().background(aboutBg()).statusBarsPadding()
@@ -134,6 +134,14 @@ fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onReplayGuide: () -> Unit =
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 Text(version, color = aboutSub(), fontSize = 13.sp)
+            }
+        }
+
+        // 检查更新（从主设置页移入关于页）
+        Spacer(Modifier.height(14.dp))
+        InfoCard {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                AboutRow("检查更新", "当前版本 v$version", onClick = onCheckUpdate)
             }
         }
 

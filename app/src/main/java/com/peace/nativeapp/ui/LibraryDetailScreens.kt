@@ -454,23 +454,28 @@ fun ImportPlaylistSheet(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("ncm" to "网易云", "qq" to "QQ音乐").forEach { (key, label) ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("ncm" to "网易云", "qq" to "QQ音乐", "kugou" to "酷狗").forEach { (key, label) ->
                     Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp))
                         .background(if (platform == key) Color(0xFFFF3B5C) else appChip())
                         .clickable { platform = key }, Alignment.Center) {
                         Text(label, color = if (platform == key) Color.White else appFg(),
-                            fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Text(if (platform == "qq") "粘贴歌单链接或歌单 ID" else "粘贴歌单链接、分享文案或歌单 ID",
-                color = appSub(), fontSize = 13.sp)
+            Text(when (platform) {
+                "qq" -> "粘贴 QQ 音乐歌单链接或歌单 ID"
+                "kugou" -> "粘贴酷狗分享链接（m.kugou.com/songlist/gcid=...）或明文编号"
+                else -> "粘贴歌单链接、分享文案或歌单 ID"
+            }, color = appSub(), fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
-            val hint = if (platform == "qq")
-                "https://y.qq.com/n/ryqq/playlist/123456789 或歌单 ID"
-            else "https://music.163.com/playlist?id=123456789"
+            val hint = when (platform) {
+                "qq" -> "https://y.qq.com/n/ryqq/playlist/123456789 或歌单 ID"
+                "kugou" -> "https://m.kugou.com/songlist/gcid=_xxxx 或 collection_3_xxx_2_0"
+                else -> "https://music.163.com/playlist?id=123456789"
+            }
             BasicTextField(
                 value = input, onValueChange = { input = it },
                 modifier = Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(12.dp))
@@ -492,6 +497,23 @@ fun ImportPlaylistSheet(
                     if (input.isBlank()) { status = "请先粘贴歌单链接或 ID"; return@clickable }
                     importing = true; status = ""
                     scope.launch {
+                        // 酷狗：本机 so 解析链接 → gcid → 拿真实曲目，不依赖服务器
+                        if (platform == "kugou") {
+                            val imported = runCatching {
+                                com.peace.nativeapp.data.KugouHomeRepository.importFromKugouLink(input.trim())
+                            }.getOrNull()
+                            if (imported != null && imported.songs.isNotEmpty()) {
+                                com.peace.nativeapp.ui.Haptics.heavy()
+                                // 写入本机酷狗板块（持久化 + 真实歌单名），再打开详情
+                                com.peace.nativeapp.data.KugouLocalPlaylists.addImportedPlaylist(
+                                    imported.name, imported.songs)
+                                onImported(imported.name, imported.songs)
+                            } else {
+                                status = "导入失败，请检查酷狗歌单链接是否正确"
+                            }
+                            importing = false
+                            return@launch
+                        }
                         val r = com.peace.nativeapp.data.ApiClient.importPlaylistV2(input.trim(), platform)
                         val code = r?.optInt("code") ?: -1
                         if (code == 0) {

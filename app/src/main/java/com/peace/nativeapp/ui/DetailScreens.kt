@@ -93,7 +93,10 @@ fun ListPageScreen(
             }
             Text(
                 title, color = appFg(), fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, modifier = Modifier.align(Alignment.Center)
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.Center)
+                    .padding(horizontal = 64.dp)
+                    .basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500)
             )
         }
 

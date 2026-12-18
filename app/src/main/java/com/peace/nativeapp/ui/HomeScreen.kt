@@ -14,6 +14,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,6 +72,7 @@ fun HomeScreen(
     songs: List<Song>,
     loading: Boolean,
     isDark: Boolean,
+    backdrop: com.kyant.backdrop.Backdrop? = null,
     recSections: List<HomeSection> = emptyList(),
     history: List<Song> = emptyList(),
     favorites: List<Song> = emptyList(),
@@ -84,6 +86,8 @@ fun HomeScreen(
     onPlayList: (List<Song>, Song) -> Unit = { list, s -> onPlay(s) },
     onOpenSection: (String, List<Song>) -> Unit = { _, _ -> },
     onOpenRadio: (String, List<Song>) -> Unit = { _, _ -> },
+    fmSongs: List<Song> = emptyList(),
+    onOpenFmDetail: () -> Unit = {},
     onOpenPlaylist: (Playlist) -> Unit = {},
     onOpenChart: (String, List<Song>) -> Unit = { _, _ -> },
     onTogglePlay: () -> Unit = {},
@@ -96,16 +100,21 @@ fun HomeScreen(
     isPlaying: Boolean = false,
     loggedIn: Boolean = true,
     fmPlayingStation: Int = -1,
-    onSelectStation: (Int) -> Unit = {}
+    onSelectStation: (Int) -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {}
 ) {
     val bg = appBg()
     val text = appFg()
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
     val hot = if (hotSongs.isNotEmpty()) hotSongs else songs
-    val allRecommend = recSections.flatMap { it.entries }.ifEmpty { songs }
-    val vipList = vipRecommend.ifEmpty { allRecommend }.take(12)
-    val fmPool = favorites.ifEmpty { hot }
+    // 专属精选推荐只认 VIP 专用数据源 vipRecommend，绝不再 fallback 到 recSections：
+    // recSections 在冷启动会被「本地缓存→服务端→Kasumi」多次覆盖，用它兜底会导致大卡封面连闪数下。
+    // vipRecommend 由 ViewModel 幂等写入一次，首帧为空时用稳定骨架占位，数据到位后一次性显示。
+    val vipList = vipRecommend.take(12)
+    // 私人电台：优先 SP 同款本机 /personal/fm 实时数据；无数据时才回退收藏/热歌
+    val fmPool = fmSongs.ifEmpty { favorites.ifEmpty { hot } }
     val daily = recSections.firstOrNull()?.entries?.ifEmpty { hot } ?: hot
     val niche = recSections.getOrNull(1)?.entries?.ifEmpty { hot.drop(3) } ?: hot.drop(3)
     val newSongList = newSongs.ifEmpty { hot.drop(5) }
@@ -128,19 +137,27 @@ fun HomeScreen(
         )
     }
 
-    LazyColumn(
-        Modifier.fillMaxSize().background(bg).overScrollVertical(),
-        contentPadding = PaddingValues(bottom = 116.dp)
-    ) {
-        // 顶栏
-        item {
-            Box(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 22.dp, bottom = 12.dp)) {
-                Text("主页", color = text, fontSize = 30.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.CenterStart))
-                Box(Modifier.align(Alignment.CenterEnd)) { com.peace.nativeapp.ui.PageMoreButton(onClick = onMore) }
-            }
+    // 标题栏：与其他一级页完全一致（statusBarsPadding + top22 + 30.sp + PageMoreButton），固定不随列表滚动
+    // 下拉刷新只包裹列表内容，标题 Row 留在最外层固定；避免下拉时把标题一起拉动（"下滑大标题"残留）
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(bg)) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().statusBarsPadding()
+                .padding(start = 20.dp, end = 16.dp, top = 22.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("主页", color = text, fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f))
+            com.peace.nativeapp.ui.PageMoreButton(onClick = onMore)
         }
-
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxWidth().weight(1f)
+    ) {
+    LazyColumn(
+        Modifier.fillMaxSize().overScrollVertical(),
+        contentPadding = PaddingValues(top = 0.dp, bottom = 116.dp)
+    ) {
         if (!loggedIn) {
             item {
                 Box(Modifier.fillMaxWidth().height(220.dp), Alignment.Center) {
@@ -149,19 +166,29 @@ fun HomeScreen(
             }
         } else {
             // ===== 1. VIP 专属推荐：竖向大卡横滑 =====
-            if (vipList.isNotEmpty()) {
-                item { SectionHead("专属精选推荐", onOpenSection, "专属精选推荐", vipList) }
-                item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            // 标题固定显示；内容区在数据到位前用稳定骨架占位，到位后一次性换成真实卡片，
+            // 整个过程只有「骨架→内容」一次切换，杜绝封面反复跳变。
+            item { SectionHead("专属精选推荐", if (vipList.isNotEmpty()) onOpenSection else null, "专属精选推荐", vipList) }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (vipList.isEmpty()) {
+                        items(3) { VipCardSkeleton() }
+                    } else {
                         itemsIndexed(vipList.take(10)) { _, song -> VipCard(song, onPlay) }
                     }
                 }
             }
 
             // ===== 2. 私人电台：旋转唱片转盘 + 玻璃叠层 + 滑动切歌（对齐 SP）=====
-            item { SectionHead("私人电台", onOpenRadio, "私人电台", fmPool) }
-            item { FmTurntableRail(fmPool, charts, hot, favorites, onPlayList, currentKey, currentSong, isPlaying, onTogglePlay, fmPlayingStation, onSelectStation, onOpenRadio) }
+            item {
+                Row(Modifier.fillMaxWidth().clickable { onOpenFmDetail() }
+                    .padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("私人电台", color = appFg(), fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("›", color = appSub(), fontSize = 24.sp)
+                }
+            }
+            item { FmTurntableRail(fmPool, charts, hot, favorites, onPlayList, currentKey, currentSong, isPlaying, onTogglePlay, fmPlayingStation, onSelectStation, onOpenRadio, onOpenFmDetail) }
 
             // ===== 3. 每日推荐：分页竖列表（每页4首，左右滑动切换，对齐 SP）=====
             if (daily.isNotEmpty()) {
@@ -204,9 +231,9 @@ fun HomeScreen(
                 }
             }
 
-            // ===== 7. 本周新发行：可左右滑动分页列表（同每日推荐）=====
+            // ===== 7. PEACE MUSIC精选：可左右滑动分页列表（同每日推荐）=====
             if (newAlbumList.isNotEmpty()) {
-                item { SectionHead("本周新发行", onOpenSection, "本周新发行", newAlbumList) }
+                item { SectionHead("PEACE MUSIC精选", onOpenSection, "PEACE MUSIC精选", newAlbumList) }
                 item { DailyPagedList(newAlbumList, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
             }
 
@@ -232,13 +259,15 @@ fun HomeScreen(
                 }
             }
 
-            // ===== 最近播放（追加）=====
+            // ===== 最近播放：左右分页滑动列表（同每日推荐），显示更多 =====
             if (history.isNotEmpty()) {
                 item { SectionHead("最近播放", onOpenSection, "最近播放", history) }
-                itemsIndexed(history.take(6)) { i, song -> SongListRow(song, i + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
+                item { DailyPagedList(history.take(20), onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
             }
-        }
-    }
+        } // else 分支结束
+    } // LazyColumn content 结束
+    } // PullToRefreshBox end
+    } // Column end
 }
 
 @Composable
@@ -264,6 +293,19 @@ private fun Cover(song: Song, dpSize: androidx.compose.ui.unit.Dp, radius: andro
         contentScale = ContentScale.Crop,
         placeholder = painterResource(R.mipmap.ic_launcher),
         error = painterResource(R.mipmap.ic_launcher)
+    )
+}
+
+/** VIP 大卡骨架：数据到位前的稳定占位；固定尺寸，避免首帧空→有造成封面跳变 */
+@Composable
+private fun VipCardSkeleton() {
+    Box(
+        Modifier.width(240.dp).height(310.dp).clip(RoundedCornerShape(14.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(appSub().copy(0.06f), appSub().copy(0.13f), appSub().copy(0.06f))
+                )
+            )
     )
 }
 
@@ -328,7 +370,8 @@ private fun FmTurntableRail(
     onPlayList: (List<Song>, Song) -> Unit,
     currentKey: String, currentSong: Song?, isPlaying: Boolean, onTogglePlay: () -> Unit,
     playingStation: Int, onSelectStation: (Int) -> Unit,
-    onOpenRadio: (String, List<Song>) -> Unit
+    onOpenRadio: (String, List<Song>) -> Unit,
+    onOpenFmDetail: () -> Unit = {}
 ) {
     val stations = listOf(
         Triple("私人电台", fmPool.ifEmpty { hot }, "♡"),
@@ -373,8 +416,8 @@ private fun FmTurntableRail(
                     listOf(Color(0xFF2A4050), Color(0xFF1C2832)),
                     listOf(Color(0xFF4A4030), Color(0xFF2C261C))
                 )[page % 3]))
-                // 卡片主体点击 → 打开该电台的歌曲列表二级页
-                .clickable { onOpenRadio(name, pool) }) {
+                // 卡片主体点击 → 私人电台打开 SP 图三同款二级页，其它台打开列表页
+                .clickable { if (name == "私人电台") onOpenFmDetail() else onOpenRadio(name, pool) }) {
                 // 旋转唱片（右侧露出一半）：播放中持续旋转，组合期读 spin 保证逐帧订阅
                 val rotation = if (pageIsPlaying) spin else 0f
                 Box(Modifier.size(180.dp).align(Alignment.CenterEnd).offset(x = 40.dp)
@@ -406,8 +449,10 @@ private fun FmTurntableRail(
                         Text(name, color = Color.White, fontSize = 13.sp)
                     }
                     Spacer(Modifier.weight(1f))
-                    Text(song?.name ?: name, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(song?.artistText ?: "", color = Color(0xCCFFFFFF), fontSize = 13.sp, maxLines = 1)
+                    Text(song?.name ?: name, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+                    Text(song?.artistText ?: "", color = Color(0xCCFFFFFF), fontSize = 13.sp, maxLines = 1,
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.height(16.dp), verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -470,8 +515,10 @@ private fun FmGlassCard(pool: List<Song>, onPlayList: (List<Song>, Song) -> Unit
                 Text("私人电台", color = Color(0xDDFFFFFF), fontSize = 12.sp)
             }
             Spacer(Modifier.weight(1f))
-            Text(song?.name ?: "私人电台", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(song?.artistText ?: "", color = Color(0xCCFFFFFF), fontSize = 13.sp, maxLines = 1)
+            Text(song?.name ?: "私人电台", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
+            Text(song?.artistText ?: "", color = Color(0xCCFFFFFF), fontSize = 13.sp, maxLines = 1,
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
             Spacer(Modifier.height(8.dp))
             Row(Modifier.height(20.dp), verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -580,14 +627,14 @@ private fun SongListRow(
 }
 
 /** 三点菜单锚点状态：携带歌曲与 ⋮ 按钮右下角窗口坐标(px) */
-private data class SongMenuState(
+data class SongMenuState(
     val song: Song, val isFav: Boolean, val isPlayingThis: Boolean,
     val anchorX: Float, val anchorY: Float
 )
 
-/** SP 同款玻璃三点菜单：深色半透明圆角卡片 + 图标行，模态覆盖 */
+/** SP 同款玻璃三点菜单：深色半透明圆角卡片 + 图标行，模态覆盖（首页/私人电台等共用） */
 @Composable
-private fun SongMoreMenu(
+fun SongMoreMenu(
     state: SongMenuState,
     onPlay: () -> Unit, onAddNext: () -> Unit, onFav: () -> Unit,
     onArtist: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit
@@ -659,7 +706,7 @@ private fun StoryCard(song: Song, index: Int, onPlay: (Song) -> Unit) {
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
             Text(song.artistText, color = Color(0xFFB0B0B8), fontSize = 13.sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
             Spacer(Modifier.weight(1f))
             Text("♥ 推荐", color = Color(0xFF888890), fontSize = 12.sp)
         }
@@ -701,7 +748,7 @@ private fun PlaylistCard(pl: Playlist, onClick: (Playlist) -> Unit) {
         }
         Spacer(Modifier.height(7.dp))
         Text(pl.name, color = appFg(), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
+            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
         Text("${pl.trackNum} 首", color = appSub(), fontSize = 12.sp)
     }
 }

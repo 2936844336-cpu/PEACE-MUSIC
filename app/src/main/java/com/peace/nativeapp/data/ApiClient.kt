@@ -70,6 +70,17 @@ object ApiClient {
     private suspend fun get(path: String): String? = request(path, null)
     private suspend fun post(path: String, body: String): String? = request(path, body)
 
+    /** 带当前 PEACE token 的原始 GET（供网易云听歌报告读取服务端代理凭证/数据，不写本地缓存） */
+    suspend fun rawGet(path: String): String? = withContext(Dispatchers.IO) {
+        try {
+            val builder = Request.Builder().url(BASE + path)
+            if (token.isNotEmpty()) builder.header("X-PM-Token", token)
+            client.newCall(builder.build()).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string() else null
+            }
+        } catch (e: Exception) { null }
+    }
+
     private suspend fun request(path: String, body: String?): String? = withContext(Dispatchers.IO) {
         // 对齐网页端 api()：15s 超时、不重试，避免上游偶发慢时长时间卡住
         try {
@@ -217,6 +228,90 @@ object ApiClient {
         val json = post("api/qq/logout", "{}") ?: return null
         return try { JSONObject(json) } catch (e: Exception) { null }
     }
+
+    /** 网易云退出绑定：走服务端专用 /api/ncm/logout 清空当前账号 ncm 凭证 */
+    suspend fun ncmLogout(): JSONObject? {
+        val json = post("api/ncm/logout", "{}") ?: return null
+        return try { JSONObject(json) } catch (e: Exception) { null }
+    }
+
+    // ===== 酷狗概念版：扫码/手机号登录 + VIP 签到（服务端 relay 到 kugou-sidecar） =====
+
+    suspend fun kgStatus(): JSONObject? =
+        get("api/kg/status")?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    suspend fun kgQrKey(): JSONObject? =
+        post("api/kg/login/qr/key", "{}")?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    suspend fun kgQrCreate(key: String): JSONObject? =
+        post("api/kg/login/qr/create", "{\"key\":\"$key\",\"qrimg\":\"true\"}")
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    suspend fun kgQrCheck(key: String): JSONObject? =
+        post("api/kg/login/qr/check", "{\"key\":\"$key\"}")
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    suspend fun kgCaptchaSent(mobile: String): JSONObject? =
+        post("api/kg/captcha/sent", "{\"mobile\":\"$mobile\"}")
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    suspend fun kgLoginCellphone(mobile: String, code: String): JSONObject? =
+        post("api/kg/login/cellphone", "{\"mobile\":\"$mobile\",\"code\":\"$code\"}")
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    /** 通用业务接口：path 为 module 路径，如 "youth/day/vip"、"user/vip/detail" */
+    suspend fun kgBiz(path: String, params: Map<String, String> = emptyMap()): JSONObject? {
+        if (params.isEmpty()) {
+            return get("api/kg/biz/$path")?.let { runCatching { JSONObject(it) }.getOrNull() }
+        }
+        val qs = params.map { (k, v) ->
+            "${java.net.URLEncoder.encode(k, "UTF-8")}=${java.net.URLEncoder.encode(v, "UTF-8")}"
+        }.joinToString("&")
+        return get("api/kg/biz/$path?$qs")?.let { runCatching { JSONObject(it) }.getOrNull() }
+    }
+
+    /**
+     * 酷狗自动签到（宽松版，供 App 启动/设置开关调用）：
+     * claim 通过(或 131001/20028 已领取)即视为已签，随后尝试升级概念版，失败不打扰。
+     * 返回是否本次完成签到。
+     */
+    /** 自动签到结果：0=未登录酷狗跳过, 1=签到成功(新领), 2=今日已签, -1=失败 */
+    suspend fun kgAutoSignInDetailed(): Pair<Int, String> {
+        // 先确认酷狗已登录
+        val st = kgStatus() ?: return -1 to "未获取到酷狗登录状态"
+        if (!st.optBoolean("loggedIn", false)) return 0 to "未登录酷狗，跳过自动签到"
+        val cal = java.util.Calendar.getInstance()
+        val day = String.format(java.util.Locale.US, "%04d-%02d-%02d",
+            cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.DAY_OF_MONTH))
+        val doneCodes = setOf(20028, 20033, 131001, 20030, 130012)
+        fun isOk(j: JSONObject?): Boolean = j != null &&
+            (j.optInt("status", -1) == 1 || j.optInt("error_code", Int.MIN_VALUE) == 0 ||
+             j.optInt("error_code", Int.MIN_VALUE) in doneCodes)
+        // 完整签到流程（对齐 SP/手动签到）：先上报听歌(写日历) → 领当天VIP → 升级概念版
+        val listen = runCatching { kgBiz("youth/listen/song") }.getOrNull()
+        val listenOk = isOk(listen)
+        val claim = runCatching { kgBiz("youth/day/vip", mapOf("receive_day" to day)) }.getOrNull()
+        val claimOk = isOk(claim)
+        if (!listenOk && !claimOk) {
+            val c = claim?.optInt("error_code", Int.MIN_VALUE) ?: Int.MIN_VALUE
+            val msg = claim?.optString("error_msg", "") ?: ""
+            return -1 to (msg.ifEmpty { "签到失败($c)" })
+        }
+        // 判断是否"今日已签"（两步都返回已领码且无新的 status=1）
+        val newClaim = claim?.optInt("status", -1) == 1 || claim?.optInt("error_code", Int.MIN_VALUE) == 0
+        val newListen = listen?.optInt("status", -1) == 1 || listen?.optInt("error_code", Int.MIN_VALUE) == 0
+        var upgraded = false
+        val up = runCatching { kgBiz("youth/day/vip/upgrade") }.getOrNull()
+        if (up != null) {
+            val uc = up.optInt("error_code", Int.MIN_VALUE)
+            upgraded = up.optInt("status", -1) == 1 || uc == 0 || uc in doneCodes
+        }
+        if (!newClaim && !newListen) return 2 to "今日已签到"
+        return 1 to (if (upgraded) "今日自动签到已完成，概念版会员已到账" else "今日自动签到已完成")
+    }
+
+    suspend fun kgAutoSignIn(): Boolean = kgAutoSignInDetailed().first > 0
 
     /** 同步平台歌单到资料库，返回 count */
     suspend fun syncPlaylists(platform: String): JSONObject? {
@@ -678,16 +773,23 @@ object ApiClient {
      */
     fun imageUrl(url: String): String {
         if (url.isEmpty()) return url
-        // 酷狗：/stdmusic/150/ → /stdmusic/500/
-        val kg = Regex("(/stdmusic/)(\\d+)(\\\\)").replace(url) { m ->
+        // 酷狗高清：/stdmusic/150/ → /stdmusic/500/（原正则误写成匹配反斜杠，从未命中）
+        val kg = Regex("(/stdmusic/)(\\d+)(/)").replace(url) { m ->
             m.groupValues[1] + "500" + m.groupValues[3]
         }
         if (kg != url) return kg
-        // 酷我：/wmvpic/324/ → /wmvpic/500/
-        val kw = Regex("(/wmvpic/)(\\d+)(\\\\)").replace(url) { m ->
+        // 酷狗 custom 自建歌单封面：/custom/150/ → /custom/500/
+        val kc = Regex("(/custom/)(\\d+)(/)").replace(url) { m ->
+            m.groupValues[1] + "500" + m.groupValues[3]
+        }
+        if (kc != url) return kc
+        // 酷我高清：/wmvpic/324/ → /wmvpic/500/
+        val kw = Regex("(/wmvpic/)(\\d+)(/)").replace(url) { m ->
             m.groupValues[1] + "500" + m.groupValues[3]
         }
         if (kw != url) return kw
+        // 占位符兜底：{size} → 500
+        if (url.contains("{size}")) return url.replace("{size}", "500")
         return url
     }
     /** 网站图片代理（备用：个别图床直连失败时可回退；canvas 取色同源也可用） */

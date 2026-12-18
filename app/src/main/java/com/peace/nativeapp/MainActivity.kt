@@ -39,16 +39,31 @@ import com.peace.nativeapp.ui.*
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        // 全局崩溃捕获：把堆栈写到文件，方便定位机型相关闪退（不影响正常运行）
+        // 全局崩溃捕获：堆栈写到文件 + 写一份到 Download + 拉起崩溃显示页，方便定位机型相关闪退
         try {
             val prev = Thread.getDefaultUncaughtExceptionHandler()
+            val appCtx = applicationContext
             Thread.setDefaultUncaughtExceptionHandler { t, e ->
+                val sw = java.io.StringWriter()
+                e.printStackTrace(java.io.PrintWriter(sw))
+                val text = sw.toString()
                 try {
-                    val sw = java.io.StringWriter()
-                    e.printStackTrace(java.io.PrintWriter(sw))
-                    java.io.FileOutputStream(
-                        java.io.File(cacheDir, "crash.log"), false
-                    ).use { it.write(sw.toString().toByteArray()) }
+                    java.io.FileOutputStream(java.io.File(cacheDir, "crash.log"), false)
+                        .use { it.write(text.toByteArray()) }
+                    // 用户可访问：Download/peace_crash.log
+                    val dl = android.os.Environment.getExternalStoragePublicDirectory(
+                        android.os.Environment.DIRECTORY_DOWNLOADS)
+                    if (dl != null) {
+                        if (!dl.exists()) dl.mkdirs()
+                        java.io.FileOutputStream(java.io.File(dl, "peace_crash.log"), false)
+                            .use { it.write(text.toByteArray()) }
+                    }
+                } catch (_: Exception) {}
+                try {
+                    val intent = android.content.Intent(appCtx, com.peace.nativeapp.CrashActivity::class.java)
+                    intent.putExtra("crash", text.take(12000))
+                    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    appCtx.startActivity(intent)
                 } catch (_: Exception) {}
                 prev?.uncaughtException(t, e)
             }
@@ -59,6 +74,7 @@ class MainActivity : ComponentActivity() {
         // 初始化网站数据客户端：恢复登录态 + 启用本地缓存（与网页端同源同机制）
         ApiClient.init(this)
         com.peace.nativeapp.data.AppSettings.init(this)
+        com.peace.nativeapp.lx.LxManager.init(this)
         com.peace.nativeapp.data.LyricCache.init(this)
         com.peace.nativeapp.data.LocalMusicEngine.bindContext(this)
         com.peace.nativeapp.ui.Haptics.init(this)
@@ -95,6 +111,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> Unit = {}) {
     val hot by vm.hotSongs.collectAsState()
@@ -121,6 +138,16 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     val newAlbums by vm.newAlbums.collectAsState()
     val fmPlayingStation by vm.fmPlayingStation.collectAsState()
     val favorites by vm.favorites.collectAsState()
+    // 真实听歌时长累计：播放中每秒累加（Kasumi 同款本地统计，供听歌报告使用）
+    androidx.compose.runtime.LaunchedEffect(playing) {
+        if (playing) {
+            while (true) {
+                kotlinx.coroutines.delay(1000)
+                if (!playing) break
+                com.peace.nativeapp.data.ListenTimeTracker.tick(1000L)
+            }
+        }
+    }
     // 收藏桥接：把服务器收藏集合同步给播放页/歌词页/播放列表的星星，点击星星走服务器同步
     androidx.compose.runtime.LaunchedEffect(favorites) {
         com.peace.nativeapp.data.FavBridge.updateFrom(favorites)
@@ -140,12 +167,46 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             vm.playInQueue(list, idx)
         }
     }
+    // 首页下拉刷新状态（放在 refreshHome 之前声明，保证局部引用顺序正确）
+    var homeRefreshing by remember { mutableStateOf(false) }
+    val homeRefreshScope = androidx.compose.runtime.rememberCoroutineScope()
+
+    // 首页平台切换（设置里改 homePlatform）后，立即清空旧平台数据并按新平台重拉首页全部数据源。
+    // 只在平台真正变化时触发；冷启动首次组合不重复加载（init 已加载过，避免封面二次跳变）。
+    val homePlatform = com.peace.nativeapp.data.AppSettings.homePlatformState.value
+    var lastHomePlatform by remember { mutableStateOf(homePlatform) }
+    androidx.compose.runtime.LaunchedEffect(homePlatform) {
+        if (lastHomePlatform != homePlatform) {
+            lastHomePlatform = homePlatform
+            vm.switchHomePlatform()
+        }
+    }
+    // 下拉刷新：重新拉取首页全部数据源，转圈至少展示 ~700ms  spinner 才收起
+    fun refreshHome() {
+        if (homeRefreshing) return
+        homeRefreshing = true
+        homeRefreshScope.launch {
+            vm.loadHot()
+            vm.loadRecommend()
+            vm.loadCharts()
+            // 下拉刷新时更新一批私人电台新歌（合并去重，不冲掉已累加列表）
+            vm.refreshFm()
+            kotlinx.coroutines.delay(750)
+            homeRefreshing = false
+        }
+    }
     // 每次进入资料库页实时重拉：网页端新加的歌/收藏变动都能同步到 App
     androidx.compose.runtime.LaunchedEffect(currentView) {
         if (currentView == "library") vm.loadLibrary()
     }
     val history by vm.history.collectAsState()
-    val playlists by vm.playlists.collectAsState()
+    val cloudPlaylists by vm.playlists.collectAsState()
+    // 酷狗、网易云歌单走本机（本机 so / 本机 cookie eapi）存在本地 MMKV，合并进资料库展示；QQ 仍走云端。
+    val kugouLocalPlaylists by com.peace.nativeapp.data.KugouLocalPlaylists.playlists.collectAsState()
+    val ncmLocalPlaylists by com.peace.nativeapp.data.NeteaseLocalPlaylists.playlists.collectAsState()
+    // 本机歌单优先（同 id 覆盖云端旧记录），避免服务端残留的过期网易云歌单盖住本机新同步的数据
+    val localPlaylists = ncmLocalPlaylists + kugouLocalPlaylists
+    val playlists = localPlaylists + cloudPlaylists.filter { cp -> localPlaylists.none { it.id == cp.id } }
     val syncing by vm.syncing.collectAsState()
     val libToast by vm.libToast.collectAsState()
     // 同步结果用系统 Toast 弹出（对齐网页端的明显提示），确保用户一定能看到
@@ -156,10 +217,40 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
         }
     }
     val detail by vm.detailPage.collectAsState()
+    val fmSongs by vm.fmSongs.collectAsState()
     val artistPage by vm.artistPage.collectAsState()
     val albumPage by vm.albumPage.collectAsState()
     val me by vm.me.collectAsState()
     val loggedIn by vm.loggedIn.collectAsState()
+    // 酷狗每日签到完成弹窗（每日首次打开 app 签到成功后弹一次）
+    var showKugouSignDialog by remember { mutableStateOf(false) }
+    var kugouSignDialogText by remember { mutableStateOf("") }
+    // 打开 App 自动签到：每天首次打开执行一次，签到结果用弹窗明确提示。
+    // 不依赖 loggedIn 这个异步 Compose 状态（启动瞬间为 false 会导致漏签），直接读持久化 token。
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (!com.peace.nativeapp.data.AppSettings.kugouAutoSignIn) return@LaunchedEffect
+        if (com.peace.nativeapp.data.ApiClient.token.isEmpty()) return@LaunchedEffect // PEACE 未登录
+        val cal = java.util.Calendar.getInstance()
+        val today = String.format(java.util.Locale.US, "%04d-%02d-%02d",
+            cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.DAY_OF_MONTH))
+        if (com.peace.nativeapp.data.AppSettings.kgAutoSignDate == today) return@LaunchedEffect // 今天已执行
+        kotlinx.coroutines.delay(2000) // 让首页与凭证就绪
+        val kgOn = try { com.peace.nativeapp.data.ApiClient.kgStatus()?.optBoolean("loggedIn", false) == true } catch (e: Exception) { false }
+        if (!kgOn) return@LaunchedEffect // 酷狗未登录静默跳过，不记日期便于登录后补签
+        try {
+            val result = com.peace.nativeapp.data.ApiClient.kgAutoSignInDetailed()
+            // 只要真正发起过签到（成功/今日已签/失败）就记当天日期，避免同日反复请求
+            if (result.first >= 0) com.peace.nativeapp.data.AppSettings.kgAutoSignDate = today
+            // 签到成功（新签 / 今日已签）弹一次"酷狗每日签到完成"；失败静默，不打扰。
+            if (result.first >= 0) {
+                kugouSignDialogText = "酷狗每日签到完成"
+                showKugouSignDialog = true
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("PEACE_AutoSign", "自动签到异常：${e.message}")
+        }
+    }
     val libPage by vm.libPage.collectAsState()
     val artistAvatars by vm.artistAvatars.collectAsState()
     var sortNewestFirst by remember { mutableStateOf(true) }
@@ -168,9 +259,15 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     var showSearchPage by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showAccount by remember { mutableStateOf(false) }
+    var showNeteaseProfile by remember { mutableStateOf(false) }
+    var showFmDetail by remember { mutableStateOf(false) }
+    var pendingNcmBind by remember { mutableStateOf<String?>(null) }
     var showAbout by remember { mutableStateOf(false) }
     var showAck by remember { mutableStateOf(false) }
     var showBackgroundGuide by remember { mutableStateOf(false) }
+    var showLxManager by remember { mutableStateOf(false) }
+    var showDataStorage by remember { mutableStateOf(false) }
+    var showUserInterface by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<com.peace.nativeapp.data.VersionInfo?>(null) }
     var updateUpToDate by remember { mutableStateOf(false) }
@@ -198,7 +295,12 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     androidx.activity.compose.BackHandler(enabled = showAck) { showAck = false }
     androidx.activity.compose.BackHandler(enabled = showAbout && !showAck) { showAbout = false }
     androidx.activity.compose.BackHandler(enabled = showSettings && !showAbout && !showAck) { showSettings = false }
-    androidx.activity.compose.BackHandler(enabled = showAccount && !showSettings) { showAccount = false }
+    androidx.activity.compose.BackHandler(enabled = showLxManager) { showLxManager = false }
+    androidx.activity.compose.BackHandler(enabled = showDataStorage) { showDataStorage = false }
+    androidx.activity.compose.BackHandler(enabled = showUserInterface) { showUserInterface = false }
+    androidx.activity.compose.BackHandler(enabled = showNeteaseProfile) { showNeteaseProfile = false }
+    androidx.activity.compose.BackHandler(enabled = showFmDetail) { showFmDetail = false }
+    androidx.activity.compose.BackHandler(enabled = showAccount && !showSettings && !showNeteaseProfile) { showAccount = false }
     androidx.activity.compose.BackHandler(enabled = showSearchPage && !showSettings && !showAccount) { showSearchPage = false }
     androidx.activity.compose.BackHandler(enabled = showMore && !showSettings && !showAccount && !showSearchPage) { showMore = false }
     androidx.activity.compose.BackHandler(enabled = playerVisible && !showSettings && !showAccount && !showMore) {
@@ -236,14 +338,21 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     charts = charts.map { ChartData(it.first, it.first, it.second, it.third) },
                     onPlay = { vm.playSong(it) },
                     onOpenChart = { name, songs -> vm.openDetail(name, "完整榜单", songs) },
-                    onMore = { com.peace.nativeapp.ui.Haptics.click(appCtx); showMore = true }
+                    onMore = { com.peace.nativeapp.ui.Haptics.click(appCtx); showMore = true },
+                    isKugou = com.peace.nativeapp.data.AppSettings.homePlatform == "kugou"
                 )
                 "radio" -> RadioScreen(
                     stations = listOf(
-                        Station("fav", "私人电台", "根据你的收藏随机播放", favorites.firstOrNull()?.cover ?: ""),
-                        Station("3778678", "热歌电台", "全网最热 Top100", charts.find { it.second == "3778678" }?.third?.firstOrNull()?.cover ?: ""),
-                        Station("19723756", "飙升电台", "正在飙升的新声音", charts.find { it.second == "19723756" }?.third?.firstOrNull()?.cover ?: ""),
-                        Station("3779629", "新歌电台", "最新首发推荐", charts.find { it.second == "3779629" }?.third?.firstOrNull()?.cover ?: "")
+                        Station("fav", "私人电台", "根据你的收藏随机播放",
+                            favorites.firstOrNull()?.cover?.takeIf { it.isNotBlank() }
+                                ?: charts.firstOrNull()?.third?.firstOrNull()?.cover ?: ""),
+                        // 封面取该电台榜单第一首歌的封面；先按 id 匹配，未命中再按榜单名兜底（本地 toplist id 可能与固定值不同）
+                        Station("3778678", "热歌电台", "全网最热 Top100",
+                            (charts.find { it.second == "3778678" } ?: charts.find { it.first == "热歌榜" })?.third?.firstOrNull()?.cover ?: ""),
+                        Station("19723756", "飙升电台", "正在飙升的新声音",
+                            (charts.find { it.second == "19723756" } ?: charts.find { it.first == "飙升榜" })?.third?.firstOrNull()?.cover ?: ""),
+                        Station("3779629", "新歌电台", "最新首发推荐",
+                            (charts.find { it.second == "3779629" } ?: charts.find { it.first == "新歌榜" })?.third?.firstOrNull()?.cover ?: "")
                     ),
                     recent = history,
                     onPlayStation = { st ->
@@ -276,9 +385,12 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                 )
                 else -> HomeScreen(
                     songs = hot, loading = loading, isDark = true,
+                    backdrop = backdrop,
                     recSections = recSections.map { HomeSection(it.first, it.second) },
                     history = history, favorites = favorites, hotSongs = hot,
                     charts = realtimeCharts.map { HomeChart(it.name, it.subtitle, it.songs) },
+                    fmSongs = fmSongs,
+                    onOpenFmDetail = { showFmDetail = true },
                     playlists = featuredPlaylists.ifEmpty { playlists },
                     onOpenChart = { title, songs -> vm.openDetail(title, "实时榜单", songs) },
                     vipRecommend = vipRecommend,
@@ -287,7 +399,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     onPlay = { vm.playSong(it) },
                     onPlayList = { list, song -> vm.playListFrom(list, song) },
                     onOpenSection = { title, songs -> vm.openDetail(title, "", songs) },
-                    onOpenPlaylist = { pl -> vm.openPlaylist(pl.id, pl.name, pl.platformName) },
+                    onOpenPlaylist = { pl -> vm.openOnlinePlaylist(pl.id, pl.name, pl.platformName) },
                     onTogglePlay = { vm.togglePlay() },
                     onAddNext = { s -> com.peace.nativeapp.player.PlayerController.addNext(s) },
                     onArtist = { s -> vm.openArtist(s.artistText, s.platform) },
@@ -308,7 +420,9 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     loggedIn = loggedIn,
                     fmPlayingStation = fmPlayingStation,
                     onSelectStation = { vm.setFmPlayingStation(it) },
-                    onOpenRadio = { name, songs -> vm.openDetail(name, "私人电台", songs) }
+                    onOpenRadio = { name, songs -> vm.openDetail(name, "私人电台", songs) },
+                    isRefreshing = homeRefreshing,
+                    onRefresh = { refreshHome() }
                 )
             }
             } // AnimatedContent
@@ -341,17 +455,9 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                         com.peace.nativeapp.liquid.DebugTuning.sheetOpen = true
                     }
                 },
-                onCheckUpdate = {
-                    updateScope.launch {
-                        val v = ApiClient.version()
-                        val localCode = try {
-                            appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).longVersionCode.toInt()
-                        } catch (e: Exception) { 0 }
-                        updateInfo = v
-                        updateUpToDate = v.codeNum <= localCode || v.version.isEmpty()
-                    }
-                },
+                onUserInterface = { showUserInterface = true },
                 onBackgroundSettings = { showBackgroundGuide = true },
+                onLxManager = { showSettings = false; showLxManager = true },
                 onDefaultQualityApplied = { vm.applyDefaultQualityNow() },
                 onClearCache = {
                     com.peace.nativeapp.data.LyricCache.clearAll()
@@ -363,8 +469,18 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                         }
                     } catch (_: Exception) {}
                     android.widget.Toast.makeText(appCtx, "缓存已清理", android.widget.Toast.LENGTH_SHORT).show()
-                }
+                },
+                onDataStorage = { showSettings = false; showDataStorage = true }
             )
+        }
+        if (showLxManager) {
+            com.peace.nativeapp.ui.LxSourceManager(onBack = { showLxManager = false })
+        }
+        if (showDataStorage) {
+            com.peace.nativeapp.ui.DataStorageScreen(onBack = { showDataStorage = false })
+        }
+        if (showUserInterface) {
+            com.peace.nativeapp.ui.UserInterfacePage(onBack = { showUserInterface = false })
         }
         if (showAccount) {
             com.peace.nativeapp.ui.AccountPage(
@@ -373,7 +489,57 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                 onBack = { showAccount = false },
                 onLoggedIn = { vm.applyLogin(com.peace.nativeapp.data.ApiClient.token) },
                 onLoggedOut = { vm.logout() },
-                onProfileUpdated = { _, _ -> vm.loadMe() }
+                onProfileUpdated = { _, _ -> vm.loadMe() },
+                onOpenNeteaseProfile = { showNeteaseProfile = true },
+                autoBindPlatform = pendingNcmBind,
+                onAutoBindConsumed = { pendingNcmBind = null }
+            )
+        }
+        // 私人电台二级页（SP 图三样式：大标题+随心聆听+播放/随机播放+歌曲列表）
+        if (showFmDetail) {
+            com.peace.nativeapp.ui.PersonalFmPage(
+                initialSongs = fmSongs,
+                isKugou = com.peace.nativeapp.data.AppSettings.homePlatform == "kugou",
+                onUpdateFm = { list ->
+                    vm.updateFmSongs(com.peace.nativeapp.data.AppSettings.homePlatform, list)
+                },
+                onBack = { showFmDetail = false },
+                onPlayList = { list, s -> vm.playListFrom(list, s) },
+                onPlay = { s -> vm.playSong(s) },
+                onAddNext = { s -> com.peace.nativeapp.player.PlayerController.addNext(s) },
+                onFav = { s ->
+                    com.peace.nativeapp.data.FavBridge.toggle(s)
+                    android.widget.Toast.makeText(appCtx, "已更新资料库", android.widget.Toast.LENGTH_SHORT).show()
+                },
+                onArtist = { s -> vm.openArtist(s.artistText, s.platform) },
+                onShare = { s ->
+                    updateScope.launch {
+                        val url = com.peace.nativeapp.data.ApiClient.shareUrl(s)
+                        val text = "正在听 ${s.name} - ${s.artistText} · PEACE MUSIC" + (if (!url.isNullOrEmpty()) "\n$url" else "")
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text)
+                        }
+                        runCatching { appCtx.startActivity(android.content.Intent.createChooser(send, "分享歌曲")) }
+                    }
+                },
+                currentKey = currentSong?.key ?: ""
+            )
+        }
+        if (showNeteaseProfile) {
+            com.peace.nativeapp.ui.NeteaseProfilePage(
+                onBack = { showNeteaseProfile = false },
+                onPlay = { s -> vm.playSong(s) },
+                // 退出网易云登录：清本机 MMKV 凭证 → 关报告页 → 回账号页自动弹扫码登录
+                onLogout = {
+                    com.peace.nativeapp.data.NeteaseLocalApi.clearLogin()
+                    com.peace.nativeapp.data.NeteaseLocalPlaylists.clear()  // 清本机歌单缓存，避免串号
+                    showNeteaseProfile = false
+                    showAccount = true
+                    pendingNcmBind = "ncm"
+                    kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { vm.loadMe() }
+                    }
+                }
             )
         }
 
@@ -383,7 +549,17 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             com.peace.nativeapp.ui.AboutPage(
                 onBack = { showAbout = false },
                 onAck = { showAck = true },
-                onReplayGuide = { showAbout = false; onReplayOnboarding() }
+                onReplayGuide = { showAbout = false; onReplayOnboarding() },
+                onCheckUpdate = {
+                    updateScope.launch {
+                        val v = ApiClient.version()
+                        val localCode = try {
+                            appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).longVersionCode.toInt()
+                        } catch (e: Exception) { 0 }
+                        updateInfo = v
+                        updateUpToDate = v.codeNum <= localCode || v.version.isEmpty()
+                    }
+                }
             )
             if (showAck) {
                 com.peace.nativeapp.ui.AckPage(onBack = { showAck = false })
@@ -489,6 +665,9 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
 
 
 
+        // 顶栏玻璃遮罩已按需求移除（不做实时录屏采样），避免 backdrop 首帧二次采样引发的机型闪退。
+        // 底部 chrome 仍保留 backdrop 采集，mini/dock 液态玻璃不受影响。
+
         // 底部 chrome：mini + dock 折叠 + 播放页共享元素形变（常驻显示）
         if (true) {
         PlayerChrome(
@@ -507,6 +686,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     showAck = false
                     showSearchPage = false
                     showMore = false
+                    showUserInterface = false
                     showBackgroundGuide = false
                     showImport = false
                     updateInfo = null
@@ -552,6 +732,19 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
         // 后台播放设置引导（机型检测 + 跳系统设置）
         if (showBackgroundGuide) {
             com.peace.nativeapp.ui.BackgroundPlayGuide(onDismiss = { showBackgroundGuide = false })
+        }
+        // 酷狗每日签到完成弹窗（每天首次打开 app 签到成功后弹一次）
+        if (showKugouSignDialog) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showKugouSignDialog = false },
+                title = { androidx.compose.material3.Text("签到成功") },
+                text = { androidx.compose.material3.Text(kugouSignDialogText) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { showKugouSignDialog = false }) {
+                        androidx.compose.material3.Text("知道了")
+                    }
+                }
+            )
         }
         // 检查更新弹窗（检测后对比版本，不再直接下载）
         updateInfo?.let { vi ->

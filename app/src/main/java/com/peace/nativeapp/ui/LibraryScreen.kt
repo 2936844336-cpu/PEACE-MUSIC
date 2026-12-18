@@ -140,7 +140,7 @@ fun LibraryScreen(
                 Image(painterResource(R.drawable.lib_import), null, Modifier.size(22.dp),
                     colorFilter = ColorFilter.tint(Color(0xFFFF3B5C)))
                 Spacer(Modifier.width(14.dp))
-                Text("导入网易/QQ歌单", color = appFg(), fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text("导入网易/QQ/酷狗歌单", color = appFg(), fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Box(Modifier.height(32.dp).clip(RoundedCornerShape(16.dp))
                     .background(Color(0xFFFF3B5C)).clickable(enabled = !syncing) { onSyncPlaylists() }
                     .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
@@ -209,6 +209,8 @@ fun LibraryScreen(
                                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
                             }
                         } }
+                        // 单数时补一个等宽空格，避免最后一张被 weight(1f) 撑满整行
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }

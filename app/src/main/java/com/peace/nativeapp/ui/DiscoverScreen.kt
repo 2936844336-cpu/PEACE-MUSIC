@@ -39,7 +39,7 @@ data class ChartData(val id: String, val name: String, val desc: String, val son
  */
 @Composable
 fun DiscoverScreen(charts: List<ChartData>, onPlay: (Song) -> Unit, onOpenChart: (String, List<Song>) -> Unit,
-                   onMore: () -> Unit = {}) {
+                   onMore: () -> Unit = {}, isKugou: Boolean = false) {
     val scroll = rememberScrollState()
     Column(
         Modifier.fillMaxSize().background(appBg()).overScrollVertical().verticalScroll(scroll)
@@ -50,27 +50,37 @@ fun DiscoverScreen(charts: List<ChartData>, onPlay: (Song) -> Unit, onOpenChart:
             Text("新发现", color = appFg(), fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             com.peace.nativeapp.ui.PageMoreButton(onClick = onMore)
         }
-        // Banner: 屏宽-40dp, 圆角12dp, 渐变红橙→粉紫
+        // Banner: 屏宽-40dp, 圆角12dp —— 按平台切换专属视觉与文案
+        // 酷狗概念版：蓝青渐变 + 酷狗专属文案；网易云：红橙→粉紫 + "再次聆听"
+        val bannerGradient = if (isKugou)
+            listOf(Color(0xFF1DB7C8), Color(0xFF2E7BE6), Color(0xFF6C4FE0))
+            else listOf(Color(0xFFFF3D3D), Color(0xFFFF5A7A), Color(0xFFC424C9))
         Box(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp)
                 .height(190.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Brush.horizontalGradient(listOf(
-                    Color(0xFFFF3D3D), Color(0xFFFF5A7A), Color(0xFFC424C9))))
+                .background(Brush.horizontalGradient(bannerGradient))
                 .clickable { charts.firstOrNull()?.songs?.firstOrNull()?.let(onPlay) }
                 .padding(20.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             Column {
-                Text("再次聆听", color = Color(0xFFFFD0D0), fontSize = 13.sp)
+                // banner 内文字统一纯白，不随深浅色模式变化（渐变底始终为深色）
+                Text(if (isKugou) "酷狗概念版" else "网易云音乐", color = Color.White, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("重温你的音乐之年", color = appFg(), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("发现好音乐", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
-                Text("盘点总览\"回到最初的时光\"。", color = Color(0xFFFFE0E8), fontSize = 12.sp)
+                Text("千万正版曲库 · 本机实时推荐，听见你的喜好。", color = Color.White, fontSize = 12.sp)
                 Spacer(Modifier.height(16.dp))
-                Text("▶  随机播放热歌", color = appFg(), fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0x55FFFFFF)).padding(10.dp, 6.dp))
+                Text(if (isKugou) "▶  随机播放酷狗热歌" else "▶  随机播放网易云热歌",
+                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0x44000000)).padding(10.dp, 6.dp))
             }
+        }
+        if (isKugou && charts.isEmpty()) {
+            Text("酷狗概念版榜单加载中，请在设置中登录酷狗账号后重试。",
+                color = appSub(), fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp))
         }
         Spacer(Modifier.height(30.dp))
         charts.forEach { chart ->

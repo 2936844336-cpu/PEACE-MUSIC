@@ -68,9 +68,26 @@ fun AccountPage(
     onLoggedIn: () -> Unit,
     onLoggedOut: () -> Unit,
     onProfileUpdated: (nickname: String, avatar: String) -> Unit = { _, _ -> },
+    onOpenNeteaseProfile: () -> Unit = {},
+    autoBindPlatform: String? = null,
+    onAutoBindConsumed: () -> Unit = {},
 ) {
     var bindPlatform by remember { mutableStateOf<String?>(null) }
+    var showKugouVip by remember { mutableStateOf(false) }
+    // 从听歌报告页退出登录后跳回账号页，自动弹出对应平台的扫码登录
+    androidx.compose.runtime.LaunchedEffect(autoBindPlatform) {
+        if (!autoBindPlatform.isNullOrBlank()) {
+            bindPlatform = autoBindPlatform
+            onAutoBindConsumed()
+        }
+    }
     val appContext = LocalContext.current
+    // 酷狗本机资料（昵称/头像）：进账户页触发拉取，登录/切号后自动刷新这一行
+    val kugouNick by remember { derivedStateOf { yos.music.player.data.objects.KugouProfileState.nickname } }
+    val kugouAvatar by remember { derivedStateOf { yos.music.player.data.objects.KugouProfileState.avatarUrl } }
+    LaunchedEffect(Unit) {
+        try { yos.music.player.data.repositories.KugouProfileRepository.ensureLoaded() } catch (e: Exception) {}
+    }
     // 编辑资料弹窗状态
     var showEditProfile by remember { mutableStateOf(false) }
     var editNickname by remember { mutableStateOf("") }
@@ -94,6 +111,11 @@ fun AccountPage(
                 editAvatarData = "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
             }
         }
+    }
+
+    if (showKugouVip) {
+        com.peace.nativeapp.ui.KugouVipPage(onBack = { showKugouVip = false })
+        return
     }
 
     Column(Modifier.fillMaxSize().background(sheetBg()).statusBarsPadding()) {
@@ -178,31 +200,64 @@ fun AccountPage(
                 val platforms = listOf(
                     PlatformDef("ncm", "网易云音乐", null, null),
                     PlatformDef("qq", "QQ音乐", null, null),
-                    PlatformDef("kugou", "酷狗音乐", "狗", Color(0xFF1E9FFF)),
-                    PlatformDef("kuwo", "酷我音乐", "酷", Color(0xFFFF6A00)),
-                    PlatformDef("qishui", "汽水音乐", "汽", Color(0xFF00C2B8)),
-                    PlatformDef("bodian", "波点音乐", "波", Color(0xFFFF3B6B)),
+                    PlatformDef("kugou", "酷狗概念版", "狗", Color(0xFF1E9FFF)),
                 )
                 platforms.forEach { def ->
                     val p = me.platforms[def.key]
-                    val logged = p?.loggedIn == true
-                    val nick = p?.nickname.orEmpty()
+                    var logged = p?.loggedIn == true
+                    var nick = p?.nickname.orEmpty()
                     val vip = (p?.vipType ?: 0) > 0
-                    val isQr = def.key == "ncm" || def.key == "qq"
-                    PlatformRow(
-                        name = def.name, loggedIn = logged, avatarUrl = p?.avatar?.takeIf { it.isNotEmpty() },
-                        badgeText = def.badgeText, badgeColor = def.badgeColor,
+                    var avatar = p?.avatar?.takeIf { it.isNotEmpty() }
+                    var badgeText = def.badgeText
+                    var badgeColor = def.badgeColor
+                    var subtitle: String
+                    var btnText: String
+                    if (def.key == "kugou") {
+                        // 酷狗：本机 so 登录态为准，昵称/头像取本机资料，不再显示"狗"字占位符
+                        val kgLocalOn = try { yos.music.player.native.KugouApiService.isLoggedIn() } catch (e: Exception) { false }
+                        logged = kgLocalOn || logged
+                        if (kgLocalOn) {
+                            if (!kugouNick.isNullOrBlank()) nick = kugouNick!!
+                            if (!kugouAvatar.isNullOrBlank()) { avatar = kugouAvatar; badgeText = null; badgeColor = null }
+                            subtitle = (if (!kugouNick.isNullOrBlank()) "$nick · " else "") + "签到领概念版会员 · 导入凭证"
+                        } else {
+                            subtitle = "扫码登录 · 签到领概念版会员 · 导入凭证"
+                        }
+                        btnText = "进入"
+                    } else if (def.key == "ncm") {
+                        // 网易云：本地 MMKV 凭证为准（扫码/手机号登录只存本机，不走服务器）
+                        val ncmOn = runCatching { com.peace.nativeapp.data.NeteaseLocalApi.isLoggedIn() }.getOrDefault(false)
+                        logged = ncmOn
+                        if (ncmOn) {
+                            val localNick = com.peace.nativeapp.data.NeteaseLocalApi.currentNickname()
+                            if (localNick.isNotEmpty()) nick = localNick
+                        }
+                        subtitle = if (logged) nick + " · 听歌报告（本机登录）"
+                                   else "未登录 · 扫码登录后查看听歌报告"
+                        btnText = if (logged) "进入" else "立即登录"
+                    } else {
                         subtitle = if (logged) nick + (if (vip) " · VIP" else "")
-                                   else if (isQr) "未登录 · 扫码绑定后可听 VIP 并评论"
-                                   else "未登录 · 导入凭证后可同步歌单",
-                        btnText = if (logged) "重新绑定" else if (isQr) "扫码登录" else "导入凭证",
-                        onClick = { bindPlatform = def.key }
+                                   else if (def.key == "qq") "未登录 · 扫码绑定后可听 VIP 并评论"
+                                   else "未登录 · 导入凭证后可同步歌单"
+                        btnText = if (logged) "重新绑定" else "扫码登录"
+                    }
+                    val rowClick = when {
+                        def.key == "kugou" -> { { Haptics.click(); showKugouVip = true } }
+                        def.key == "ncm" && logged -> { { Haptics.click(); onOpenNeteaseProfile() } }
+                        else -> { { bindPlatform = def.key } }
+                    }
+                    PlatformRow(
+                        name = def.name, loggedIn = logged, avatarUrl = avatar,
+                        badgeText = badgeText, badgeColor = badgeColor,
+                        subtitle = subtitle,
+                        btnText = btnText,
+                        onClick = rowClick
                     )
                 }
 
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "网易云/QQ 扫码绑定；酷狗/酷我/汽水/波点从官方 App 抓取 Cookie 导入凭证后，可同步账号歌单。",
+                    "网易云/QQ 扫码绑定；酷狗概念版可扫码登录并签到领取会员，也可导入凭证同步歌单。",
                     color = sheetSub(), fontSize = 11.sp,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
                 )
@@ -230,7 +285,16 @@ fun AccountPage(
     }
 
     bindPlatform?.let { key ->
-        if (key == "ncm" || key == "qq") {
+        if (key == "kugou") {
+            // Sonify 1:1 酷狗本机登录策略（MMKV 凭证 + 固定 dfid + 业务接口判活，登录不掉线）
+            KugouNativeLoginSheet(
+                onDismiss = { bindPlatform = null },
+                onSuccess = { _ ->
+                    Toast.makeText(appContext, "酷狗已在本机登录", Toast.LENGTH_SHORT).show()
+                    bindPlatform = null; onLoggedIn()
+                }
+            )
+        } else if (key == "ncm" || key == "qq") {
             QrLoginSheet(
                 platform = key,
                 onDismiss = { bindPlatform = null },
@@ -243,8 +307,7 @@ fun AccountPage(
             CredSheet(
                 platform = key,
                 name = when (key) {
-                    "kugou" -> "酷狗音乐"; "kuwo" -> "酷我音乐"
-                    "qishui" -> "汽水音乐"; "bodian" -> "波点音乐"; else -> key
+                    "ncm" -> "网易云音乐"; "qq" -> "QQ音乐"; "kugou" -> "酷狗概念版"; else -> key
                 },
                 onDismiss = { bindPlatform = null },
                 onSuccess = {
@@ -459,6 +522,8 @@ private fun QrLoginSheet(
                 }
             }
             Spacer(Modifier.height(18.dp))
+            // 网易云手机号验证码登录已改成本机 weapi 直连（NeteaseLocalApi），走用户手机网络，
+            // 不再经服务器 IP，保留扫码 + 手机号两种；QQ 手机号登录也保留。
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(sheetField())) {
                 SegTab("扫码登录", tab == "qr", Modifier.weight(1f)) { tab = "qr" }
                 SegTab("手机号登录", tab == "phone", Modifier.weight(1f)) { tab = "phone" }
@@ -498,19 +563,30 @@ private fun QrTab(platform: String, onSuccess: () -> Unit) {
                 tip = "请用手机 QQ 扫码"
             } else tip = "二维码生成失败，点刷新重试"
         } else {
-            val content = ApiClient.ncmQrCreate()
-            if (!content.isNullOrEmpty()) {
-                qrBitmap = QrCodegen(textToQrBitmap(content, 512))
-                tip = "请用手机 App 扫码"
+            // 网易云：本地 eapi 生成 unikey，凭证只存本机，不走服务器
+            val r = com.peace.nativeapp.data.NeteaseLocalApi.qrCreate()
+            if (r.code == 0 && r.qrContent.isNotEmpty()) {
+                qrBitmap = QrCodegen(textToQrBitmap(r.qrContent, 512))
+                tip = "请用手机网易云 App 扫码"
             } else tip = "二维码生成失败，请刷新"
         }
     }
 
     LaunchedEffect(platform) { genQr() }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(platform) {
         while (true) {
             delay(2500)
-            when (ApiClient.qrCheck(platform)) {
+            val code: Int
+            if (platform == "qq") {
+                code = ApiClient.qrCheck(platform)
+            } else {
+                val r = com.peace.nativeapp.data.NeteaseLocalApi.qrCheck()
+                code = r.code
+                if (code == 802) { tip = "已扫码，请在手机上确认"; continue }
+                if (code == 801) { if (!ok) tip = "等待扫码…"; continue }
+                if (r.state == "ok") { tip = "✓ 登录成功"; ok = true; delay(700); onSuccess(); break }
+            }
+            when (code) {
                 0 -> { tip = "✓ 登录成功"; ok = true; delay(700); onSuccess(); break }
                 802 -> tip = "已扫码，请在手机上确认"
                 801 -> if (!ok) tip = "等待扫码…"
@@ -536,6 +612,21 @@ private fun QrTab(platform: String, onSuccess: () -> Unit) {
     }
 }
 
+/** 网易云风控提示识别：服务器 IP 被标记时返回"网络环境存在安全风险"等文案，需引导去官方验证页 */
+private fun looksLikeRisk(msg: String?): Boolean {
+    if (msg.isNullOrEmpty()) return false
+    return msg.contains("风险") || msg.contains("安全验证") || msg.contains("本人") ||
+        msg.contains("异常") || msg.contains("verify", true) || msg.contains("risk", true) ||
+        msg.contains("-462")
+}
+
+/** 验证页地址：优先用服务端下发的 jumpUrl/securityURL，缺省落到网易云官方登录页 */
+private fun verificationUrl(r: org.json.JSONObject?): String {
+    val jump = r?.optString("jumpUrl", "") ?: ""
+    val sec = r?.optString("securityURL", "") ?: ""
+    return jump.ifEmpty { sec }.ifEmpty { "https://music.163.com/login?from=music" }
+}
+
 @Composable
 private fun PhoneTab(platform: String, onSuccess: () -> Unit) {
     var phone by remember { mutableStateOf("") }
@@ -556,16 +647,30 @@ private fun PhoneTab(platform: String, onSuccess: () -> Unit) {
         if (!Regex("^1\\d{10}$").matches(ph)) { tip = "请输入 11 位手机号"; tipOk = false; return }
         scope.launch {
             sending = true
-            val r = ApiClient.phoneSend(platform, ph)
-            sending = false
-            val state = r?.optString("state", "")
-            if (r?.optInt("code", -1) == 0 || state == "sent") {
-                tip = "验证码已发送，请查收短信"; tipOk = true; countdown = 60
-            } else if (state == "captcha") {
-                captchaUrl = r?.optString("jumpUrl", "")?.ifEmpty { r?.optString("securityURL", "") } ?: ""
-                tip = "需要安全验证：请在浏览器完成验证后，回来重试"; tipOk = false
+            if (platform == "ncm") {
+                // 网易云：本地 weapi 直连（用户手机网络，规避服务器出口 IP 风控）
+                val r = com.peace.nativeapp.data.NeteaseLocalApi.phoneSend(ph)
+                sending = false
+                if (r.code == 0) {
+                    tip = "验证码已发送，请查收短信"; tipOk = true; countdown = 60
+                } else if (r.state == "captcha" || looksLikeRisk(r.msg)) {
+                    captchaUrl = r.jumpUrl.ifEmpty { "https://music.163.com/login?from=music" }
+                    tip = "网易云要求安全验证：点下方打开验证页，完成后回来重试"; tipOk = false
+                } else {
+                    tip = r.msg.ifEmpty { "发送失败" }; tipOk = false
+                }
             } else {
-                tip = r?.optString("msg", "发送失败") ?: "发送失败"; tipOk = false
+                val r = ApiClient.phoneSend(platform, ph)
+                sending = false
+                val state = r?.optString("state", "")
+                if (r?.optInt("code", -1) == 0 || state == "sent") {
+                    tip = "验证码已发送，请查收短信"; tipOk = true; countdown = 60
+                } else if (state == "captcha" || looksLikeRisk(r?.optString("msg", ""))) {
+                    captchaUrl = verificationUrl(r)
+                    tip = "网易云要求安全验证：点下方打开验证页，完成后回来重试"; tipOk = false
+                } else {
+                    tip = r?.optString("msg", "发送失败") ?: "发送失败"; tipOk = false
+                }
             }
         }
     }
@@ -575,15 +680,28 @@ private fun PhoneTab(platform: String, onSuccess: () -> Unit) {
         if (!Regex("^1\\d{10}$").matches(ph) || cd.isEmpty()) { tip = "请输入手机号和验证码"; tipOk = false; return }
         scope.launch {
             logging = true
-            val r = ApiClient.phoneLogin(platform, ph, cd)
-            logging = false
-            if (r?.optInt("code", -1) == 0) {
-                tip = "✓ 登录成功"; tipOk = true; delay(700); onSuccess()
-            } else if (r?.optString("state", "") == "captcha") {
-                captchaUrl = r?.optString("jumpUrl", "")?.ifEmpty { r?.optString("securityURL", "") } ?: ""
-                tip = "需要安全验证：请在浏览器完成验证后，回来重试"; tipOk = false
+            if (platform == "ncm") {
+                val r = com.peace.nativeapp.data.NeteaseLocalApi.phoneLogin(ph, cd)
+                logging = false
+                if (r.code == 0) {
+                    tip = "✓ 登录成功"; tipOk = true; delay(700); onSuccess()
+                } else if (r.state == "captcha" || looksLikeRisk(r.msg)) {
+                    captchaUrl = r.jumpUrl.ifEmpty { "https://music.163.com/login?from=music" }
+                    tip = "网易云要求安全验证：点下方打开验证页，完成后回来重试"; tipOk = false
+                } else {
+                    tip = r.msg.ifEmpty { "登录失败" }; tipOk = false
+                }
             } else {
-                tip = r?.optString("msg", "登录失败") ?: "登录失败"; tipOk = false
+                val r = ApiClient.phoneLogin(platform, ph, cd)
+                logging = false
+                if (r?.optInt("code", -1) == 0) {
+                    tip = "✓ 登录成功"; tipOk = true; delay(700); onSuccess()
+                } else if (r?.optString("state", "") == "captcha" || looksLikeRisk(r?.optString("msg", ""))) {
+                    captchaUrl = verificationUrl(r)
+                    tip = "网易云要求安全验证：点下方打开验证页，完成后回来重试"; tipOk = false
+                } else {
+                    tip = r?.optString("msg", "登录失败") ?: "登录失败"; tipOk = false
+                }
             }
         }
     }

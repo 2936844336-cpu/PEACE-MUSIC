@@ -74,7 +74,11 @@ data class Playlist(
     val pinned: Boolean = false
 ) {
     val trackNum: Int get() = if (count > 0) count else trackCount
-    val platformName: String get() = if (platform == "qq") "QQ音乐" else "网易云"
+    val platformName: String get() = when (platform) {
+        "qq" -> "QQ音乐"
+        "kugou" -> "酷狗概念版"
+        else -> "网易云"
+    }
 }
 
 /** 账户信息（api/me） */

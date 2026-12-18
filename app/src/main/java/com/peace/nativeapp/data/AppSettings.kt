@@ -131,6 +131,13 @@ object AppSettings {
         get() = getStr("search_platform", "ncm")
         set(v) = putStr("search_platform", v)
 
+    // 首页平台：ncm=网易云 / kugou=酷狗概念版（设置里切换，默认网易云）。
+    // 首页数据源按此过滤：网易云显示 ncm 内容，酷狗显示本机 so 取到的酷狗内容。
+    val homePlatformState = mutableStateOf(getStr("home_platform", "ncm"))
+    var homePlatform: String
+        get() = getStr("home_platform", "ncm")
+        set(v) { putStr("home_platform", v); homePlatformState.value = v }
+
     // 最近搜索歌曲（对齐网页 pm_search_songs_v2）：存 JSON 数组，点击/搜索过的歌曲
     var recentSearchSongs: String
         get() = getStr("recent_search_songs_v2", "[]")
@@ -190,6 +197,40 @@ object AppSettings {
     var downloadEnabled: Boolean
         get() = get("download_enabled", false)
         set(v) = put("download_enabled", v)
+
+    // 打开 App 自动领取酷狗概念版 VIP（默认开启，对齐 SP）
+    var kugouAutoSignIn: Boolean
+        get() = get("kugou_auto_signin", true)
+        set(v) = put("kugou_auto_signin", v)
+
+    // 上次自动签到的日期（yyyy-MM-dd）：保证同一天首次打开 App 才执行一次，杀进程重开不重复
+    var kgAutoSignDate: String
+        get() = getStr("kg_auto_sign_date", "")
+        set(v) = putStr("kg_auto_sign_date", v)
+
+    // 本地音源总开关：开启后搜索/播放优先用导入的 LX 插件解析（默认关闭，导入音源后由用户开启）
+    var localSourceEnabled: Boolean
+        get() = get("local_source_enabled", false)
+        set(v) = put("local_source_enabled", v)
+
+    // 会员音源兜底：本平台取不到时，按优先级[绿钻>酷狗>网易云]跨平台找同名同歌手歌曲播放（酷狗与QQ同曲库优先）。
+    // 默认开启，让所有用户都能用已登录会员听歌。
+    var vipFallbackEnabled: Boolean
+        get() = get("vip_fallback_enabled", true)
+        set(v) = put("vip_fallback_enabled", v)
+
+    // 已停用的音源插件文件名（逗号分隔）；空=全部启用
+    var disabledLxPlugins: String
+        get() = getStr("disabled_lx_plugins", "")
+        set(v) = putStr("disabled_lx_plugins", v)
+
+    // 缓存上限（MB，0=无限制）：数据与储存页非线性滑块，下次启动生效。默认对齐 SP 截图。
+    var audioCacheCapMb: Int
+        get() = getInt("audio_cache_cap_mb", 1024)
+        set(v) = putInt("audio_cache_cap_mb", v)
+    var imageCacheCapMb: Int
+        get() = getInt("image_cache_cap_mb", 512)
+        set(v) = putInt("image_cache_cap_mb", v)
 
     private fun getInt(key: String, def: Int) = sp?.getInt(key, def) ?: def
     private fun putInt(key: String, value: Int) { sp?.edit()?.putInt(key, value)?.apply() }

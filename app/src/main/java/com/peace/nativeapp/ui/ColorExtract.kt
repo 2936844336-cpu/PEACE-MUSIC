@@ -2,6 +2,7 @@ package com.peace.nativeapp.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.palette.graphics.Palette
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -16,8 +17,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 网页端 extractColor 算法的 Kotlin 移植：
- * 用 HSV 桶找封面最具代表性的鲜活色，再压暗到 AM 播放器的亮度区间，
+ * SP 同款取色：用 AndroidX Palette 从封面提取真实主色（颜色丰富、每首不同），
+ * 保留真实色相/饱和度，只压暗到播放页深色背景区间，保证白字可读。
  * 返回 (c1 顶部主色, c2 底部暗色)。背景用 linear-gradient(180deg, c1 0%, c1 52%, c2 100%)。
  */
 private val DEFAULT_COLORS = Pair(Color(0xFF3A4658), Color(0xFF171C26))
@@ -44,39 +45,29 @@ fun rememberCoverColors(url: String?): Pair<Color, Color> {
 }
 
 private fun extractColors(src: Bitmap): Pair<Color, Color> {
-    val w = 32; val h = 32
-    val small = Bitmap.createScaledBitmap(src, w, h, true)
-    val px = IntArray(w * h)
-    small.getPixels(px, 0, w, 0, 0, w, h)
-    // HSV 桶：key = round(hue*2)，权重 = s*0.6 + v*0.4
-    val br = HashMap<Int, FloatArray>() // key -> [r,g,b,n,w]
-    for (argb in px) {
-        val r = ((argb shr 16) and 0xFF) / 255f
-        val g = ((argb shr 8) and 0xFF) / 255f
-        val b = (argb and 0xFF) / 255f
-        val mx = maxOf(r, g, b); val mn = minOf(r, g, b)
-        val v = mx
-        val s = if (mx == 0f) 0f else (mx - mn) / mx
-        if (v < 0.12f || (s < 0.14f && v > 0.85f)) continue
-        val d = mx - mn
-        val hue = when {
-            d == 0f -> 0f
-            mx == r -> (((g - b) / d) % 6f + 6f) % 6f
-            mx == g -> (b - r) / d + 2f
-            else -> (r - g) / d + 4f
-        }
-        val key = (hue * 2f).roundToInt()
-        val wgt = s * 0.6f + v * 0.4f
-        val bucket = br.getOrPut(key) { FloatArray(5) }
-        bucket[0] += r; bucket[1] += g; bucket[2] += b; bucket[3] += 1f; bucket[4] += wgt
-    }
-    var best: FloatArray? = null
-    for (v in br.values) if (best == null || v[4] > best[4]) best = v
-    var r = 0.3f; var g = 0.34f; var b2 = 0.42f
-    if (best != null && best[3] > 0f) {
-        r = best[0] / best[3]; g = best[1] / best[3]; b2 = best[2] / best[3]
-    }
-    // 由均值求 hue6 / l0 / s0
+    // 与 SP 同款：用 AndroidX Palette 从封面取真实 swatch（颜色丰富、每首歌不同），
+    // 不再用 HSV 桶强制压暗到固定亮度区间（那会导致只有固定几种偏暗颜色）。
+    val base = try {
+        val mutable = src.takeIf { !it.isRecycled && it.config != Bitmap.Config.HARDWARE }
+            ?: src.copy(Bitmap.Config.ARGB_8888, false)
+        val p = Palette.from(mutable).maximumColorCount(16).generate()
+        // 优先鲜活色，其次主色/柔和色；保证拿到封面真实色相
+        val swatch = p.vibrantSwatch
+            ?: p.darkVibrantSwatch
+            ?: p.dominantSwatch
+            ?: p.lightVibrantSwatch
+            ?: p.mutedSwatch
+            ?: p.darkMutedSwatch
+        swatch?.rgb
+    } catch (e: Exception) { null }
+
+    if (base == null) return DEFAULT_COLORS
+
+    // 把取到的真实主色转成 HSL，重新映射到播放页的深色背景区间：
+    // 保留色相与饱和度（颜色丰富），只压低亮度保证白字可读。
+    val r = ((base shr 16) and 0xFF) / 255f
+    val g = ((base shr 8) and 0xFF) / 255f
+    val b2 = (base and 0xFF) / 255f
     val mx = maxOf(r, g, b2); val mn = minOf(r, g, b2)
     val d = mx - mn
     val hue6 = if (d > 0f) when (mx) {
@@ -85,13 +76,12 @@ private fun extractColors(src: Bitmap): Pair<Color, Color> {
         else -> (r - g) / d + 4f
     } else 0f
     val l0 = (mx + mn) / 2f
-    val s0 = if (mx == mn) 0f else d / (1f - abs(2f * l0 - 1f))
-    var s = min(0.85f, max(0.35f, s0 * 1.25f + 0.08f))
-    var l = min(0.38f, max(0.2f, l0 * 0.82f + 0.06f))
-    if (hue6 in 1.05f..2.5f) l *= 0.74f
+    val s0 = if (d == 0f) 0f else d / (1f - abs(2f * l0 - 1f))
+    val s = min(0.85f, max(0.30f, s0 * 1.15f + 0.10f))
+    // 主色亮度适中偏深，保留鲜明度；底部更暗形成渐变
+    val l = min(0.42f, max(0.24f, l0 * 0.9f + 0.08f))
     val c1 = Color(hslToRgb(hue6, s, l))
-    val c2 = Color(hslToRgb(hue6, s, l * 0.42f))
-    small.recycle()
+    val c2 = Color(hslToRgb(hue6, s, l * 0.45f))
     return Pair(c1, c2)
 }
 
