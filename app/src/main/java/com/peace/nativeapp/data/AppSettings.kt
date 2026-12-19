@@ -200,6 +200,11 @@ object AppSettings {
         get() = get("lock_screen_lyric", false)
         set(v) = put("lock_screen_lyric", v)
 
+    // 桌面图标："black"=黑色 Apple Music 风格（默认），"original"=原白底黑音符
+    var launcherIcon: String
+        get() = getStr("launcher_icon", "black")
+        set(v) = putStr("launcher_icon", v)
+
     // 下载功能总开关：默认隐藏（关闭）。仅管理员 2936844336 可通过隐藏入口开启。
     var downloadEnabled: Boolean
         get() = get("download_enabled", false)

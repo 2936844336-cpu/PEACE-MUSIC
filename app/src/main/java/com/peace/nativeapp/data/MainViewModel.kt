@@ -71,6 +71,7 @@ class MainViewModel : ViewModel() {
                 // 这样服务器能拿精确 songId 直接调网易云拿 romalrc（无需靠歌名/歌手模糊搜，成功率最高）。
                 // 搜索结果/首页推荐里网易云音源的歌，靠这一步才能拿到网易云罗马音。
                 var fetched = ApiClient.lyric(song.name, song.platform, song.songId, song.artistText)
+                com.peace.nativeapp.player.PlaybackDiag.log("LYRIC", "req name=${song.name} plat=${song.platform} sid=${song.songId} src=${fetched.source} len=${(fetched.yrc + fetched.lrc).length}")
                 if (seq != lyricReqSeq) return@launch
                 // 没歌词 → 纯歌名+QQ 再试
                 if (fetched.yrc.isBlank() && fetched.lrc.isBlank()) {
@@ -443,16 +444,22 @@ class MainViewModel : ViewModel() {
         restoreFmSongs()
         // App 重启后恢复上次播放歌曲的显示 + 静默准备好播放源（迷你播放器不再空白，
         // 且点播放按钮能立即续播；不自动出声）。
+        // 若播放服务已在运行（如点通知栏从后台回前台、Activity 被重建），绝不重置队列/进度：
+        // prepareQueuePaused 会 setMediaItems 并把播放位置清零，正在播放的歌会被打断。
+        val playerAlive = com.peace.nativeapp.player.PlayerController.hasController() &&
+            com.peace.nativeapp.player.PlayerController.queue.value.isNotEmpty()
         restoreLastSong()?.let { s ->
-            _currentSong.value = s
-            // 恢复的歌曲也要立刻向服务器请求歌词，否则播放页一直“暂无歌词”
-            loadLyric(s)
-            // 恢复时也应用智能音效
-            applySmartEq(s)
-            viewModelScope.launch {
-                // 解析可播放 URL（自动降级），预置媒体项但不播放。
-                com.peace.nativeapp.player.PlayerController.prepareQueuePaused(listOf(s), 0) { song ->
-                    resolvePlayable(song).first.ifEmpty { null }
+            if (!playerAlive) {
+                _currentSong.value = s
+                // 恢复的歌曲也要立刻向服务器请求歌词，否则播放页一直"暂无歌词"
+                loadLyric(s)
+                // 恢复时也应用智能音效
+                applySmartEq(s)
+                viewModelScope.launch {
+                    // 解析可播放 URL（自动降级），预置媒体项但不播放。
+                    com.peace.nativeapp.player.PlayerController.prepareQueuePaused(listOf(s), 0) { song ->
+                        resolvePlayable(song).first.ifEmpty { null }
+                    }
                 }
             }
         }
@@ -465,6 +472,9 @@ class MainViewModel : ViewModel() {
                     if (_currentSong.value?.key != s.key) {
                         _currentSong.value = s
                         persistCurrentSong(s)
+                        // 【已撤销 v10 的切歌清空】清空歌词会让 LyricsView 卸载重建，
+                        // positionState 用切歌瞬间的旧进度初始化，导致歌词被锚定到底部不再跟随（回归根因）。
+                        // 回到昨天验证正常的写法：不清空，歌词组件保持存在、进度连续更新。
                         // 每次切到新歌都向服务器请求歌词（带序号防旧结果覆盖）
                         loadLyric(s)
                         // 智能音效：按当前歌曲曲风自动匹配 EQ

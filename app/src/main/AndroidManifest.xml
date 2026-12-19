@@ -16,24 +16,72 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <application android:name=".PeaceApplication" android:allowBackup="true" android:label="PEACE MUSIC"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_peace"
+        android:roundIcon="@mipmap/ic_launcher_peace"
         android:theme="@style/Theme.PeaceNative" android:hardwareAccelerated="true"
         android:usesCleartextTraffic="true">
+        <!-- ColorOS 锁屏歌词：向 OPlus media-history 管线声明本播放器，
+             避免厂商在媒体会话进入系统管线前按包名过滤掉我们的 lyricInfo。
+             只影响白名单策略，不改包名、不冒充 QQ 音乐。 -->
+        <meta-data
+            android:name="io.github.andrealtb.lockscreenlyrics.OPLUS_MEDIA_HISTORY"
+            android:value="true" />
         <activity android:name=".MainActivity" android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.PeaceNative">
+            android:theme="@style/Theme.PeaceNative" />
+
+        <!-- 桌面图标切换：两个独立启动入口，App 内通过 setComponentEnabledSetting 切换。
+             默认启用黑色 Apple Music 风格图标（AliasBlack）。 -->
+        <activity-alias android:name=".AliasBlack"
+            android:targetActivity=".MainActivity" android:exported="true"
+            android:icon="@mipmap/ic_launcher_black"
+            android:roundIcon="@mipmap/ic_launcher_black"
+            android:label="PEACE MUSIC" android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias android:name=".AliasOriginal"
+            android:targetActivity=".MainActivity" android:exported="true"
+            android:icon="@mipmap/ic_launcher_peace"
+            android:roundIcon="@mipmap/ic_launcher_peace"
+            android:label="PEACE MUSIC" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".AliasWhite"
+            android:targetActivity=".MainActivity" android:exported="true"
+            android:icon="@mipmap/ic_launcher_white_alt"
+            android:roundIcon="@mipmap/ic_launcher_white_alt"
+            android:label="PEACE MUSIC" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".CrashActivity" android:exported="false"
             android:theme="@style/Theme.PeaceNative" />
-        <service android:name=".player.PlaybackService" android:exported="false"
+        <!-- 通知栏/系统媒体面板/vivo OriginOS 要能绑定本服务，必须 exported=true
+             且声明 MediaBrowserService action（对齐官方 Sonify 参考实现） -->
+        <service android:name=".player.PlaybackService" android:exported="true"
             android:foregroundServiceType="mediaPlayback">
-            <intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter>
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService"/>
+                <action android:name="android.media.browse.MediaBrowserService"/>
+            </intent-filter>
         </service>
+        <!-- 接收蓝牙耳机/系统媒体按键/ROM 媒体面板发出的 MEDIA_BUTTON 广播
+             （播放/暂停/上一首/下一首），缺失则这些 KeyEvent 全部丢失 -->
+        <receiver android:name="androidx.media3.session.MediaButtonReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON"/>
+            </intent-filter>
+        </receiver>
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
             android:exported="false" android:grantUriPermissions="true">

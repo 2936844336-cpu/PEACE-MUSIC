@@ -82,6 +82,7 @@ fun SettingsScreen(
     onLxManager: () -> Unit = {},
     onDataStorage: () -> Unit = {},
     onUserInterface: () -> Unit = {},
+    onDiagLog: () -> Unit = {},
 ) {
     val isDark = currentIsDark.value
     val bg = if (isDark) DarkBg else LightBg
@@ -343,6 +344,10 @@ fun SettingsScreen(
                     SectionLabel("存储", fg2)
                     GroupCard(card) {
                         ValueRow("数据与储存", "存储用量 · 分类缓存 · 上限设置", fg, fg2, onDataStorage)
+                    }
+                    SectionLabel("故障排查", fg2)
+                    GroupCard(card) {
+                        ValueRow("通知栏按钮诊断", "排查播放/上下首点击无反应", fg, fg2, onDiagLog)
                     }
                 }
                 "home" -> {

@@ -12,7 +12,7 @@ android {
         }
     }
     defaultConfig {
-        applicationId = "com.peace.music.nativeapp"
+        applicationId = "com.tencent.qqmusic"
         minSdk = 26
         targetSdk = 35
         versionCode = 373

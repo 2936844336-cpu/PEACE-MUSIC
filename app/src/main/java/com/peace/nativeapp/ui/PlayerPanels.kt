@@ -381,7 +381,8 @@ fun HistoryPanel(
             Spacer(Modifier.height(14.dp))
             PlayerControls(playing, progress, durationMs, onTogglePlay, onPrev, onNext, onSeek,
                 onLyrics = onOpenLyrics, onQueue = onDismiss,
-                currentLevel = currentLevel, audioBadge = audioBadge)
+                currentLevel = currentLevel, audioBadge = audioBadge,
+                lyricsOn = false, queueOn = true)
             Spacer(Modifier.height(16.dp))
         }
 

@@ -19,9 +19,10 @@ object LyricCache {
 
     /** 生成稳定 key：平台+songId，缺省用 名|歌手 的 MD5 */
     fun key(name: String, platform: String, songId: String, artist: String): String {
-        // v5 前缀：废弃 v4 缓存（同名不同歌手串位的错歌词，如「聲」显示天野月版、「虹」全是菅田将晖），
-        // 配合服务端歌名+歌手严格校验，强制重新联网取经过校验的正确歌词。
-        val raw = "v5|" + if (songId.isNotBlank()) "$platform:$songId"
+        // v6 前缀：废弃 v5 缓存。网易云独占发行版歌曲（如「世间美好与你环环相扣」）此前被
+        // 缓存了 QQ live 版歌词（段落顺序不同→逐字高亮错位），服务端已改为 ncm 数字ID优先取
+        // 发行版歌词，这里升版本强制重新联网，拉到正确的发行版歌词。
+        val raw = "v6|" + if (songId.isNotBlank()) "$platform:$songId"
                   else "$name|$artist|$platform"
         return try {
             val md5 = MessageDigest.getInstance("MD5").digest(raw.toByteArray(Charsets.UTF_8))
@@ -50,8 +51,19 @@ object LyricCache {
                 source = j.optString("source"),
             )
             // 乱码缓存视为未命中，触发重新联网（根治"暂无歌词"）
-            if (isGarbled(d.yrc) || isGarbled(d.lrc)) null else d
+            if (isGarbled(d.yrc) || isGarbled(d.lrc)) return null
+            // 截断脏数据检测：正文非空但只有 0~1 行有效歌词（正常歌曲至少数行），
+            // 多为服务端返回半截/被截断后写入的坏缓存。判废触发重新联网，避免永久显示截断歌词。
+            val raw = if (d.yrc.isNotBlank()) d.yrc else d.lrc
+            if (raw.isNotBlank() && countLyricLines(raw) < 2) return null
+            d
         } catch (e: Exception) { null }
+    }
+
+    /** 统计带时间戳的有效歌词行数（兼容 YRC [n,n] 与 LRC [mm:ss.xx]） */
+    private fun countLyricLines(raw: String): Int {
+        val re = Regex("""\[\d+(?::\d+(?:\.\d+)?)?,\d+\]|\[\d+:\d+(?:\.\d+)?\]""")
+        return raw.lines().count { re.containsMatchIn(it) }
     }
 
     fun save(key: String, d: LyricData) {

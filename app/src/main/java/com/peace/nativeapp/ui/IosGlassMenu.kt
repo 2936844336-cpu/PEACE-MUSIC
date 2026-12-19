@@ -197,16 +197,25 @@ fun GlassRow(
     }
 }
 
-/** 列表底部渐隐遮罩：让最后一行露一半，诱导下滑 */
-private fun Modifier.bottomFade(surface: Color, threshold: Float = 0.74f): Modifier = this.drawWithContent {
-    drawContent()
-    drawRect(
-        brush = Brush.verticalGradient(0f to Color.Transparent, 1f to surface.copy(0.96f),
-            startY = size.height * threshold, endY = size.height),
-        topLeft = Offset(0f, size.height * threshold),
-        size = androidx.compose.ui.geometry.Size(size.width, size.height * (1f - threshold)),
-    )
-}
+/**
+ * 列表底部渐隐：让最后一行文字自然淡出露半行，诱导下滑。
+ * 关键修复：旧实现用「卡片底色」rect 盖在文字上，等于把底部刷成一块纯色（用户看到的黑影），
+ * 文字被完全盖死。新实现改用 DstIn 遮罩，把「已绘制的文字本身」按 alpha 渐隐，
+ * 不叠加任何色块——底部半行文字真实可见、逐渐变淡，而不是一块死黑。
+ */
+private fun Modifier.bottomFade(@Suppress("UNUSED_PARAMETER") surface: Color, threshold: Float = 0.72f): Modifier =
+    this.drawWithContent {
+        drawContent()
+        // DstIn：用渐变的 alpha 去乘已有内容，底部内容逐渐透明，不产生任何纯色块
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.White,
+                threshold to Color.White,
+                1f to Color.Transparent,
+                startY = 0f, endY = size.height),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }
 
 /** 可滚动的子菜单列表（带底部渐隐露半行） */
 @Composable
@@ -306,7 +315,7 @@ fun PlayerMoreMenu(
             val menuModifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 150.dp, end = 14.dp)
-                .width(224.dp)
+                .width(206.dp)
                 .alpha(alpha)
                 .graphicsLayer {
                     // 以右上角（三点按钮）为锚点展开，不是屏幕中心 —— 就是 SP 的"定位动画"
@@ -325,23 +334,23 @@ fun PlayerMoreMenu(
 
             // 主菜单卡片
             Column(menuModifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                // 主菜单可滚动，固定高度露出半行诱导下滑
-                Box(Modifier.height(300.dp).fillMaxWidth().bottomFade(glassSurface())) {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                        MenuRow(iconRes = R.drawable.lib_artist, text = "前往艺人", enterOrder = 0, onClick = onArtist)
-                        MenuRow(iconRes = R.drawable.lib_album, text = "前往该歌曲专辑", enterOrder = 1, onClick = onAlbum)
-                        MenuRow(iconRes = R.drawable.ic_star, text = "添加到资料库", enterOrder = 2, onClick = onAddPlaylist)
-                        MenuRow(iconRes = R.drawable.menu_share, text = "分享歌曲", enterOrder = 3, onClick = onShare)
-                        if (showDownload) MenuRow(iconRes = R.drawable.menu_download, text = "下载歌曲", enterOrder = 4, onClick = onDownload)
-                        MenuRow(iconRes = R.drawable.menu_quality, text = "音质", enterOrder = 5,
-                            value = qualityShortName(currentLevel) + " ›", onClick = onQuality)
-                        MenuRow(iconRes = R.drawable.menu_sfx, text = "音效", enterOrder = 6,
-                            value = EqEngine.presetName(eqPreset) + " ›") { sub = PlayMenu.Eq }
-                        MenuRow(iconRes = R.drawable.menu_lyric, text = "歌词字号", enterOrder = 7, value = "${lyricSize} ›") { sub = PlayMenu.LyricSize }
-                        MenuRow(iconRes = R.drawable.menu_speed, text = "倍速播放", enterOrder = 8, value = "${speed}x ›") { sub = PlayMenu.Speed }
-                        MenuRow(iconRes = R.drawable.menu_sleep, text = "定时关闭",
-                            value = (if (sleepMinutes > 0) "${sleepMinutes}分钟" else "关闭") + " ›") { sub = PlayMenu.Sleep }
-                    }
+                // 按用户画框：菜单收窄、收短到约 6 行高度，超出的项仍可上下滚动收纳。
+                // 关键：只设固定高度 + verticalScroll，不加 bottomFade 渐隐遮罩，
+                // 这样底部绝不会出现黑影/阴影边框；滚动到底即可看全后面几项。
+                Column(Modifier.fillMaxWidth().height(288.dp).verticalScroll(rememberScrollState())) {
+                    MenuRow(iconRes = R.drawable.lib_artist, text = "前往艺人", enterOrder = 0, onClick = onArtist)
+                    MenuRow(iconRes = R.drawable.lib_album, text = "前往该歌曲专辑", enterOrder = 1, onClick = onAlbum)
+                    MenuRow(iconRes = R.drawable.ic_star, text = "添加到资料库", enterOrder = 2, onClick = onAddPlaylist)
+                    MenuRow(iconRes = R.drawable.menu_share, text = "分享歌曲", enterOrder = 3, onClick = onShare)
+                    if (showDownload) MenuRow(iconRes = R.drawable.menu_download, text = "下载歌曲", enterOrder = 4, onClick = onDownload)
+                    MenuRow(iconRes = R.drawable.menu_quality, text = "音质", enterOrder = 5,
+                        value = qualityShortName(currentLevel) + " ›", onClick = onQuality)
+                    MenuRow(iconRes = R.drawable.menu_sfx, text = "音效", enterOrder = 6,
+                        value = EqEngine.presetName(eqPreset) + " ›") { sub = PlayMenu.Eq }
+                    MenuRow(iconRes = R.drawable.menu_lyric, text = "歌词字号", enterOrder = 7, value = "${lyricSize} ›") { sub = PlayMenu.LyricSize }
+                    MenuRow(iconRes = R.drawable.menu_speed, text = "倍速播放", enterOrder = 8, value = "${speed}x ›") { sub = PlayMenu.Speed }
+                    MenuRow(iconRes = R.drawable.menu_sleep, text = "定时关闭",
+                        value = (if (sleepMinutes > 0) "${sleepMinutes}分钟" else "关闭") + " ›") { sub = PlayMenu.Sleep }
                 }
             }
 
@@ -349,7 +358,7 @@ fun PlayerMoreMenu(
             if (sub != PlayMenu.Main) {
                 Column(
                     Modifier.align(Alignment.TopEnd).padding(top = 122.dp, end = 14.dp)
-                        .width(224.dp).alpha(alpha).scale(scale)
+                        .width(206.dp).alpha(alpha).scale(scale)
                         .clip(RoundedCornerShape(24.dp)).background(glassSurface().copy(0.80f))
                         .border(0.75.dp, glassFg().copy(0.10f), RoundedCornerShape(24.dp))
                         .padding(vertical = 10.dp),

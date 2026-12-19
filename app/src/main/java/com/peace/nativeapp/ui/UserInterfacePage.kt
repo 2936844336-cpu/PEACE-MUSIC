@@ -159,7 +159,72 @@ fun UserInterfacePage(onBack: () -> Unit) {
                     Haptics.click(ctx)
                 }
             }
+
+            // 桌面图标：SP 同款 App 内选图标（黑色 Apple Music / 原白底黑音符）
+            Text(
+                "桌面图标", color = fg2, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp)
+            )
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(18.dp)).background(card)
+            ) {
+                LauncherIconOptions(fg = fg, fg2 = fg2) { key ->
+                    Haptics.click(ctx)
+                    com.peace.nativeapp.data.LauncherIconManager.switch(ctx, key)
+                }
+            }
+            Text(
+                "切换后桌面图标会重新生成，个别机型需回到桌面或重启生效",
+                color = fg2, fontSize = 11.sp,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp).padding(top = 8.dp)
+            )
         }
+    }
+}
+
+/** 桌面图标二选一：黑色 Apple Music / 原白底黑音符，选中下方红色对勾。 */
+@Composable
+private fun LauncherIconOptions(fg: Color, fg2: Color, onPick: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var current by remember { mutableStateOf(com.peace.nativeapp.data.LauncherIconManager.current(ctx)) }
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 22.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconChoice(
+            key = "black", label = "黑色 Apple", selected = current == "black",
+            iconRes = R.drawable.ic_preview_black, fg = fg, fg2 = fg2
+        ) { key -> current = key; onPick(key) }
+        IconChoice(
+            key = "original", label = "原图标", selected = current == "original",
+            iconRes = R.drawable.ic_preview_original, fg = fg, fg2 = fg2
+        ) { key -> current = key; onPick(key) }
+        IconChoice(
+            key = "white", label = "白色 Apple", selected = current == "white",
+            iconRes = R.drawable.ic_preview_original, fg = fg, fg2 = fg2
+        ) { key -> current = key; onPick(key) }
+    }
+}
+
+@Composable
+private fun IconChoice(
+    key: String, label: String, selected: Boolean, iconRes: Int,
+    fg: Color, fg2: Color, onPick: (String) -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(role = Role.RadioButton) { onPick(key) },
+    ) {
+        Image(
+            painterResource(iconRes), label,
+            Modifier.size(60.dp).clip(RoundedCornerShape(14.dp))
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(label, color = if (selected) fg else fg2, fontSize = 15.sp)
+        Spacer(Modifier.height(10.dp))
+        ModeRadioDot(selected = selected)
     }
 }
 

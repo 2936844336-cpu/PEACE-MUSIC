@@ -282,6 +282,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     var showBackgroundGuide by remember { mutableStateOf(false) }
     var showLxManager by remember { mutableStateOf(false) }
     var showDataStorage by remember { mutableStateOf(false) }
+    var showDiagLog by remember { mutableStateOf(false) }
     var showUserInterface by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<com.peace.nativeapp.data.VersionInfo?>(null) }
@@ -312,6 +313,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     androidx.activity.compose.BackHandler(enabled = showSettings && !showAbout && !showAck) { showSettings = false }
     androidx.activity.compose.BackHandler(enabled = showLxManager) { showLxManager = false }
     androidx.activity.compose.BackHandler(enabled = showDataStorage) { showDataStorage = false }
+    androidx.activity.compose.BackHandler(enabled = showDiagLog) { showDiagLog = false }
     androidx.activity.compose.BackHandler(enabled = showUserInterface) { showUserInterface = false }
     androidx.activity.compose.BackHandler(enabled = showNeteaseProfile) { showNeteaseProfile = false }
     androidx.activity.compose.BackHandler(enabled = showFmDetail) { showFmDetail = false }
@@ -485,8 +487,12 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     } catch (_: Exception) {}
                     android.widget.Toast.makeText(appCtx, "缓存已清理", android.widget.Toast.LENGTH_SHORT).show()
                 },
-                onDataStorage = { showSettings = false; showDataStorage = true }
+                onDataStorage = { showSettings = false; showDataStorage = true },
+                onDiagLog = { showSettings = false; showDiagLog = true }
             )
+        }
+        if (showDiagLog) {
+            com.peace.nativeapp.ui.DiagnosticLogScreen(onBack = { showDiagLog = false })
         }
         if (showLxManager) {
             com.peace.nativeapp.ui.LxSourceManager(onBack = { showLxManager = false })

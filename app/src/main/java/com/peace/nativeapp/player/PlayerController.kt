@@ -72,51 +72,67 @@ object PlayerController {
     private val handler = Handler(Looper.getMainLooper())
     private var polling = false
 
-    // 锁屏歌词：歌词行数据 + 当前歌曲元信息，由 MainViewModel 在歌词加载后注入
+    // 锁屏歌词（ColorOS lyricInfo 正道）：歌词数据 + 曲目身份，由 MainViewModel 在歌词加载后注入
     private var lockLyrics: List<com.peace.nativeapp.data.LyricLine> = emptyList()
-    private var lockTitle = ""; private var lockArtist = ""; private var lockCover = ""
-    private var lastLockLine: String? = null
+    private var lockTitle = ""; private var lockArtist = ""; private var lockSongId = ""; private var lockAlbum = ""
+    /** 换曲单调递增代次：拒绝迟到的旧歌词贴到新歌 */
+    private var lyricGeneration = 0
+    /** 已发布 lyricInfo 所属队列 index；切到别的 index 时主动清除，避免旧歌词残留 */
+    private var lyricIndex = -1
+
+    /**
+     * 歌词加载完成后调用：一次性把完整时间轴构造成 lyricInfo JSON 发布给播放服务。
+     * 逐字扫光进度由 ColorOS 从 PlaybackState 读取，无需逐行推送。
+     */
     fun setLockLyricData(lyrics: List<com.peace.nativeapp.data.LyricLine>, song: com.peace.nativeapp.data.Song) {
         lockLyrics = lyrics
-        lockTitle = song.name; lockArtist = song.artistText; lockCover = song.cover
-        lastLockLine = null
+        lockTitle = song.name; lockArtist = song.artistText
+        lockSongId = song.key; lockAlbum = song.album
+        lyricGeneration++
+        lyricIndex = _currentIndex.value
+        publishLyricInfoTimeline()
     }
 
-    /** 当前播放位置对应的歌词行文本 */
-    private fun currentLyricLine(posMs: Long): String {
-        if (lockLyrics.isEmpty()) return ""
-        var line = ""
-        for (l in lockLyrics) {
-            if (posMs >= l.startMs) line = l.text else break
-        }
-        return line
-    }
-
-    /** 推一行歌词给播放服务写进 MediaSession metadata（锁屏/灵动岛显示） */
-    private fun pushLockLyric(line: String) {
+    /** 构造 lyricInfo JSON 并一次推送给 Service（带曲目身份 + generation） */
+    private fun publishLyricInfoTimeline() {
         val ctx = appCtx ?: return
+        if (!com.peace.nativeapp.data.AppSettings.lockScreenLyric) return
+        val json = com.peace.nativeapp.data.ColorOsLyricPayload.build(
+            lockLyrics, lockTitle, lockArtist, lockSongId, lockAlbum, lyricGeneration
+        ) ?: return
         val intent = android.content.Intent(ctx, PlaybackService::class.java).apply {
-            action = PlaybackService.ACTION_LYRIC
-            putExtra(PlaybackService.EXTRA_LYRIC_LINE, line)
-            putExtra(PlaybackService.EXTRA_TITLE, lockTitle)
-            putExtra(PlaybackService.EXTRA_ARTIST, lockArtist)
-            putExtra(PlaybackService.EXTRA_COVER, lockCover)
+            action = PlaybackService.ACTION_LYRIC_INFO
+            putExtra(PlaybackService.EXTRA_LYRIC_JSON, json)
+            putExtra(PlaybackService.EXTRA_LYRIC_TRACK, "$lockTitle|$lockArtist")
         }
         ctx.startService(intent)
     }
 
-    /** 设置页切换锁屏歌词开关：开启立即推当前行，关闭则发空行恢复歌名 */
+    /** 清除平台 lyricInfo（切歌/关闭开关） */
+    private fun clearLyricInfoTimeline() {
+        val ctx = appCtx ?: return
+        lyricIndex = -1
+        ctx.startService(android.content.Intent(ctx, PlaybackService::class.java).apply {
+            action = PlaybackService.ACTION_LYRIC_INFO
+            putExtra(PlaybackService.EXTRA_LYRIC_JSON, "")
+        })
+    }
+
+    /** 设置页切换锁屏歌词开关：开启立即发布时间轴，关闭则清除 lyricInfo */
     fun refreshLockScreenLyric(enabled: Boolean) {
-        if (!enabled) { lastLockLine = null; pushLockLyric(""); return }
-        val line = currentLyricLine(currentPositionMs())
-        lastLockLine = line
-        pushLockLyric(line)
+        if (!enabled) { clearLyricInfoTimeline(); return }
+        publishLyricInfoTimeline()
     }
 
     fun init(context: Context) {
         appCtx = context.applicationContext
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
+        // 打标记：让 Service 端能准确区分「App 自己的 controller」与「系统/通知栏 controller」。
+        // 播放/暂停命令据此外理：自己的放行、通知栏的自己处理并去重，避免双重触发导致点不动。
+        val hints = android.os.Bundle().apply { putBoolean("app_self", true) }
+        val future = MediaController.Builder(context, token)
+            .setConnectionHints(hints)
+            .buildAsync()
         future.addListener({
             runCatching { future.get() }?.getOrNull()?.let { ctrl ->
                 controller = ctrl
@@ -126,6 +142,8 @@ object PlayerController {
                     override fun onIsPlayingChanged(isPlaying: Boolean) { _playing.value = isPlaying }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         val idx = mediaItem?.mediaId?.toIntOrNull() ?: return
+                        // 切歌：清掉上一首的 lyricInfo，等新歌歌词加载后再发布，避免串歌词
+                        if (idx != lyricIndex && lyricIndex != -1) clearLyricInfoTimeline()
                         _currentIndex.value = idx
                         // 切歌时确保当前项的 URI 真的有效：
                         // playQueue 用空 URI 预建 MediaItem、预解析只写 urlCache，
@@ -155,11 +173,8 @@ object PlayerController {
                     _position.value = c.currentPosition.coerceAtLeast(0)
                     _duration.value = if (c.duration > 0) c.duration else 0L
                     _playing.value = c.isPlaying
-                    // 锁屏歌词：歌词行变化时推送给服务写进 MediaSession（系统锁屏/灵动岛读取显示）
-                    if (com.peace.nativeapp.data.AppSettings.lockScreenLyric) {
-                        val line = currentLyricLine(_position.value)
-                        if (line != lastLockLine) { lastLockLine = line; pushLockLyric(line) }
-                    }
+                    // 锁屏歌词走 ColorOS lyricInfo 正道：完整时间轴一次发布，
+                    // 逐字进度由 SystemUI 从 PlaybackState 读取，这里不再逐行改写 title。
                 }
                 handler.postDelayed(this, 200)
             }
@@ -167,9 +182,13 @@ object PlayerController {
         handler.post(tick)
     }
 
+    /** 播放请求序号：连点歌曲时，只有最新一次请求允许 setMediaItems+播放，防止旧协程乱序覆盖导致串音 */
+    private var playReqSeq = 0
+
     /** 设置队列并从 index 播放（resolver 用于按需解析服务器播放 URL） */
     fun playQueue(list: List<Song>, startIndex: Int, urlResolver: suspend (Song) -> String?) {
         if (list.isEmpty() || startIndex !in list.indices) return
+        val seq = ++playReqSeq
         resolver = urlResolver
         songs = list
         _queue.value = list
@@ -178,17 +197,25 @@ object PlayerController {
         controller?.stop()
         _buffering.value = true
         CoroutineScope(Dispatchers.Main).launch {
-            // 先解析当前曲 URL
-            ensureUrlSafe(startIndex)
-            val items = list.mapIndexed { i, s -> mediaItem(s, i) }
+            // 先解析当前曲 URL（用局部 list 捕获，避免读到被后续调用覆盖的成员变量）
+            val s = list[startIndex]
+            if (urlCache[s.key].isNullOrEmpty()) {
+                val u = urlResolver(s)
+                if (!u.isNullOrEmpty()) urlCache[s.key] = u!!
+            }
+            // 关键：URL 解析是挂起点，回来后必须确认自己仍是最新请求，否则丢弃——
+            // 这正是"连点第一首没声、点第二首却听到第一首"的根因（旧协程解析完后 setMediaItems 覆盖新歌）。
+            if (seq != playReqSeq) return@launch
+            val items = list.mapIndexed { i, song -> mediaItem(song, i) }
             controller?.apply {
                 setMediaItems(items, startIndex, 0L)
                 prepare()
                 playWhenReady = true
             }
             _buffering.value = false
-            // 预解析前后各一首
+            // 预解析前后各一首（同样校验序号，过期则不写缓存影响新队列）
             listOf(startIndex - 1, startIndex + 1).forEach { i ->
+                if (seq != playReqSeq) return@forEach
                 if (i in list.indices && urlCache[list[i].key].isNullOrEmpty()) {
                     val u = urlResolver(list[i])
                     if (!u.isNullOrEmpty()) urlCache[list[i].key] = u
@@ -309,11 +336,22 @@ object PlayerController {
     fun next() = step(1)
     fun prev() = step(-1)
 
+    /** 供诊断：UI 侧 MediaController 是否已连接（未连接时通知栏切歌会静默失败） */
+    fun hasController(): Boolean = controller != null
+
     /** 切歌：先确保目标曲 URL 就绪并替换媒体项，再切换，避免旧曲 buffer 残留出声 */
     private fun step(delta: Int) {
-        val c = controller ?: return
+        val c = controller
+        if (c == null) {
+            PlaybackDiag.log("STEP", "step($delta) ABORT: controller==null (queue=${_queue.value.size})")
+            return
+        }
         val target = c.currentMediaItemIndex + delta
-        if (target !in songs.indices) return
+        if (target !in songs.indices) {
+            PlaybackDiag.log("STEP", "step($delta) ABORT: target=$target out of songs.indices=${songs.indices} curIdx=${c.currentMediaItemIndex}")
+            return
+        }
+        PlaybackDiag.log("STEP", "step($delta) GO curIdx=${c.currentMediaItemIndex} target=$target songs=${songs.size} playing=${c.isPlaying}")
         CoroutineScope(Dispatchers.Main).launch {
             // 确保目标 URL 已解析并写入缓存 + 替换媒体项（这样切过去立即是新曲，不会放旧 buffer）
             ensureUrlSafe(target)
@@ -328,6 +366,7 @@ object PlayerController {
             c.prepare()
             c.playWhenReady = true
             if (shouldPlay) c.play()
+            PlaybackDiag.log("STEP", "step($delta) DONE -> seekTo($target) shouldPlay=$shouldPlay")
         }
     }
 

@@ -21,6 +21,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -33,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -299,7 +302,10 @@ fun WebPlayerContent(
                                             showTranslation = showTranslation,
                                             showPhonetic = showPhonetic,
                                             lyricSize = lyricSize,
-                                            onInteract = { revealControls() },
+                                                onInteract = { revealControls() },
+                                                // 反方向：下滑（手指往下、往上翻歌词）显示控件；上滑隐藏
+                                                onScrollUp = { controlsVisible = false },
+                                                onScrollDown = { revealControls() },
                                         )
                                     }
                                 }
@@ -328,10 +334,12 @@ fun WebPlayerContent(
                         }
                         Spacer(Modifier.height(10.dp))
                         PlayerControls(playing, progress, durationMs, onTogglePlay, onPrev, onNext, onSeek,
-                            onLyrics = { lyricMode = !lyricMode }, onQueue = { showQueue = true },
+                            onLyrics = { lyricMode = !lyricMode },
+                            onQueue = { showQueue = true },
                             onCast = { showAudioOutput = true; revealControls() }, activeOutput = activeOutput,
                             currentLevel = qualityLevel, onQualityClick = { showQuality = true; revealControls() },
-                            audioBadge = audioBadge, enabled = controlsVisible)
+                            audioBadge = audioBadge, enabled = controlsVisible,
+                            lyricsOn = lyricMode && !showQueue, queueOn = showQueue)
                         Spacer(Modifier.height(16.dp))
                     }
                 }
@@ -341,10 +349,12 @@ fun WebPlayerContent(
                 Column(Modifier.fillMaxWidth()) {
                     Spacer(Modifier.height(14.dp))
                     PlayerControls(playing, progress, durationMs, onTogglePlay, onPrev, onNext, onSeek,
-                        onLyrics = { lyricMode = true }, onQueue = { showQueue = true },
+                        onLyrics = { lyricMode = true },
+                        onQueue = { showQueue = true },
                         onCast = { showAudioOutput = true }, activeOutput = activeOutput,
                         currentLevel = qualityLevel, onQualityClick = { showQuality = true; revealControls() },
-                        audioBadge = audioBadge)
+                        audioBadge = audioBadge,
+                        lyricsOn = lyricMode && !showQueue, queueOn = showQueue)
                     Spacer(Modifier.height(16.dp))
                 }
             }
@@ -478,6 +488,8 @@ private fun LyricsView(
     showPhonetic: Boolean = false,
     lyricSize: Int = 25,
     onInteract: () -> Unit = {},
+    onScrollUp: () -> Unit = {},
+    onScrollDown: () -> Unit = {},
 ) {
     if (lyrics.isEmpty()) {
         Box(Modifier.fillMaxSize(), Alignment.Center) {
@@ -572,18 +584,31 @@ private fun LyricsView(
             if (totalDurationMs > 0) onSeek(line.start.toFloat() / totalDurationMs)
             onInteract()
         },
-        onLinePressed = { onInteract() },
+        // 不在按下时显示控件：下滑翻歌词时按下瞬间不应闪现控件，
+        // 方向由外层 pointerInput 判定；点击跳转显示由 onLineClicked 负责。
+        onLinePressed = {},
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                // 手指按下即呼出控件：下滑翻歌词、上滑、点击都算交互（对齐 Sonify「任意交互恢复」）。
-                // 用 awaitFirstDown(requireUnconsumed=false) 保证即使歌词库内部滚动消费了手势，
-                // 父层仍能收到按下事件；不 consume、不拦截，歌词照常滚动。
+                // 按滑动方向控制控件（反方向）：下滑（手指往下）显示控件，
+                // 上滑（手指往上）隐藏控件。按下本身不显示。
+                // requireUnconsumed=false 保证歌词库内部消费滚动后父层仍收到事件；不 consume、不拦截。
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    onInteract()
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalDy = 0f
+                    var decided = false
+                    val slop = 12f
                     do {
                         val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change != null && change.pressed) {
+                            totalDy += change.position.y - change.previousPosition.y
+                            if (!decided && kotlin.math.abs(totalDy) >= slop) {
+                                decided = true
+                                // y 增大=手指下滑→显示；y 减小=手指上滑→隐藏
+                                if (totalDy < 0f) onScrollUp() else onScrollDown()
+                            }
+                        }
                     } while (event.changes.any { it.pressed })
                 }
             },
@@ -746,6 +771,8 @@ fun PlayerControls(
     onQualityClick: () -> Unit = {},
     audioBadge: String = "",
     enabled: Boolean = true,
+    lyricsOn: Boolean = false,
+    queueOn: Boolean = false,
 ) {
     val haptic = rememberHaptic()
     val tick = rememberTick()
@@ -755,14 +782,15 @@ fun PlayerControls(
     SeekRow(progress, durationMs, onSeek, currentLevel = currentLevel, onQualityClick = onQualityClick,
         audioBadge = audioBadge, enabled = enabled)
     // .np-controls padding:10px 8px 6px；button 80×72；svg 36px
+    // 播放/上下首：对齐 SP TransportButton —— ripple(bounded=false) 无界圆形涟漪 + 震动
     Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 23.dp, bottom = 6.dp)
         .height(72.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
-        RippleIconBox(DpSize(80.dp, 72.dp), enabled, { haptic(); onPrev() }) {
+        TransportRing(DpSize(80.dp, 72.dp), enabled, { haptic(); onPrev() }) {
             Image(painterResource(R.drawable.ic_apple_prev), "上一首",
                 Modifier.size(width = 46.dp, height = 39.dp), colorFilter = ColorFilter.tint(Color.White))
         }
-        RippleIconBox(DpSize(80.dp, 72.dp), enabled, {
+        TransportRing(DpSize(80.dp, 72.dp), enabled, {
             haptic()
             if (!buffering) onTogglePlay()
         }) {
@@ -775,27 +803,32 @@ fun PlayerControls(
                     Modifier.size(38.dp), colorFilter = ColorFilter.tint(Color.White))
             }
         }
-        RippleIconBox(DpSize(80.dp, 72.dp), enabled, { haptic(); onNext() }) {
+        TransportRing(DpSize(80.dp, 72.dp), enabled, { haptic(); onNext() }) {
             Image(painterResource(R.drawable.ic_apple_next), "下一首",
                 Modifier.size(width = 46.dp, height = 39.dp), colorFilter = ColorFilter.tint(Color.White))
         }
     }
-    // .np-bottom padding-top:2px；button 56×46；svg 26px
+    // 底部三图标：歌词/列表按下时浮出小方底衬（贴合图标，仅大一圈）；中间投屏不做底衬，只保留点击弹出动画
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically) {
-        // 第一个图标保持原样，点击行为改为打开歌词界面
-        Box(Modifier.size(width = 56.dp, height = 46.dp).clickable(enabled = enabled) { tick(); onLyrics() }, Alignment.Center) {
+        PillEntryBox(DpSize(40.dp, 40.dp), enabled, isOn = lyricsOn, { tick(); onLyrics() }) {
             Image(painterResource(R.drawable.ic_comment_web), "歌词",
-                Modifier.size(26.dp), colorFilter = ColorFilter.tint(Color.White.copy(0.78f)))
+                Modifier.size(24.dp), colorFilter = ColorFilter.tint(Color.White.copy(0.78f)))
         }
-        Box(Modifier.size(width = 112.dp, height = 46.dp).clickable(enabled = enabled) { tick(); onCast() }, Alignment.Center) {
+        // 投屏/耳机：纯图标无底衬，点击触发音频输出面板弹出
+        Box(Modifier.size(DpSize(112.dp, 46.dp)).clickable(
+            enabled = enabled,
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = { tick(); onCast() },
+        ), contentAlignment = Alignment.Center) {
             if (activeOutput != null) CastButtonContent(activeOutput)
             else Image(painterResource(R.drawable.ic_cast), "投屏",
                 Modifier.size(26.dp), colorFilter = ColorFilter.tint(Color.White.copy(0.78f)))
         }
-        Box(Modifier.size(width = 56.dp, height = 46.dp).clickable(enabled = enabled) { tick(); onQueue() }, Alignment.Center) {
+        PillEntryBox(DpSize(40.dp, 40.dp), enabled, isOn = queueOn, { tick(); onQueue() }) {
             Image(painterResource(R.drawable.ic_queue_list), playListLabel,
-                Modifier.size(26.dp), colorFilter = ColorFilter.tint(Color.White.copy(0.78f)))
+                Modifier.size(24.dp), colorFilter = ColorFilter.tint(Color.White.copy(0.78f)))
         }
     }
     // 底部三图标距手势条留白
@@ -803,44 +836,76 @@ fun PlayerControls(
 }
 
 /**
- * 带白色圆形涟漪的可点击区域（对齐 SP：点击时从中心扩散半透明白圆）。
- * 用 Animatable 驱动，动画期间不触发重组；enabled=false 时不拦截、无涟漪。
+ * 播放/上一首/下一首外壳 —— 对齐 SP 的圆形按压反馈，但尺寸收敛：
+ * 按下时在图标背后画一个固定直径的圆（约 72dp，比图标大一圈），淡入淡出，不会像无界涟漪那样扩散得很大。
+ * 震动由调用处 haptic() 触发；enabled=false 时不响应。
  */
 @Composable
-private fun RippleIconBox(
+private fun TransportRing(
     size: androidx.compose.ui.unit.DpSize,
     enabled: Boolean,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val anim = remember { androidx.compose.animation.core.Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val ringAlpha by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = tween(140),
+        label = "transportRingAlpha",
+    )
     Box(
         Modifier.size(size)
-            .clip(CircleShape)
             .drawBehind {
-                val p = anim.value
-                if (p > 0f) {
-                    val maxR = kotlin.math.max(size.width.toPx(), size.height.toPx()) * 0.62f
+                if (ringAlpha > 0f) {
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.28f * (1f - p)),
-                        radius = maxR * p,
+                        color = Color.White.copy(alpha = 0.16f * ringAlpha),
+                        radius = 36.dp.toPx(),
                         center = center,
                     )
                 }
             }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectTapGestures { _ ->
-                    scope.launch {
-                        anim.snapTo(0f)
-                        anim.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing))
-                        anim.snapTo(0f)
-                    }
-                    onClick()
-                }
-            },
-        Alignment.Center,
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/**
+ * 底部歌词/列表入口 —— toggle 方形底衬：
+ * isOn=true 时长驻圆角矩形方形底衬（点一下变方并保持），再点一下 isOn=false 底衬消失。
+ * clickable(indication = null) 去掉默认白色圆形涟漪；enabled=false 时不响应。
+ */
+@Composable
+private fun PillEntryBox(
+    size: androidx.compose.ui.unit.DpSize,
+    enabled: Boolean,
+    isOn: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (isOn) 0.30f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "pillEntryScrim",
+    )
+    Box(
+        Modifier.size(size)
+            .clip(RoundedCornerShape(9.dp))
+            .drawBehind {
+                if (scrimAlpha > 0f) drawRect(Color.White.copy(alpha = scrimAlpha))
+            }
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
     ) { content() }
 }
 

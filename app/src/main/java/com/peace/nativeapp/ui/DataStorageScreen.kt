@@ -23,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -364,6 +365,10 @@ private fun CapSliderRow(
     val selectedIndex = capStopIndex(values, currentMb)
     val selectedLabel = formatCapStop(values[selectedIndex], "无限制")
     val midIndex = lastIndex / 2
+    val density = LocalDensity.current
+    val railH = 7.dp
+    val thumbW = 24.dp
+    val thumbH = 30.dp
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -377,45 +382,58 @@ private fun CapSliderRow(
                     maxLines = 1, style = TextStyle(fontFeatureSettings = "tnum"))
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
 
-        // 轨道 + 拇指：用 Box + pointerInput 实现离散吸附
+        // 轨道：拇指中心沿 [0, trackWidth] 精确移动；点/拖都按位置吸附到最近档
+        // 关键修复：拇指中心严格 = frac*trackWidth，idx=0 时中心落在轨道最左端，256 档一定可达。
+        // currentMb 用 rememberUpdatedState 读最新值：pointerInput 的 key 只依赖 values，
+        // 拖动中 onSelect 更新 currentMb 不会重启手势、不中断拖动。
+        val currentMbState = rememberUpdatedState(currentMb)
         var trackWidth by remember { mutableStateOf(0) }
-        val trackHeight = 28.dp
-        Box(Modifier.fillMaxWidth().height(trackHeight)
+        Box(Modifier.fillMaxWidth().height(40.dp)
             .onSizeChanged { trackWidth = it.width }
             .pointerInput(values) {
-                detectTapGestures(
-                    onTap = { pos ->
-                        val frac = (pos.x / trackWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        val idx = (frac * lastIndex).roundToInt().coerceIn(0, lastIndex)
-                        if (idx != capStopIndex(values, currentMb)) onSelect(values[idx])
-                    },
-                )
+                detectTapGestures { pos ->
+                    val frac = (pos.x / trackWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val idx = (frac * lastIndex).roundToInt().coerceIn(0, lastIndex)
+                    if (idx != capStopIndex(values, currentMbState.value)) onSelect(values[idx])
+                }
             }
             .pointerInput(values) {
                 detectHorizontalDragGestures { change, _ ->
                     val frac = (change.position.x / trackWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val idx = (frac * lastIndex).roundToInt().coerceIn(0, lastIndex)
-                    if (idx != capStopIndex(values, currentMb)) onSelect(values[idx])
+                    if (idx != capStopIndex(values, currentMbState.value)) onSelect(values[idx])
                 }
-            },
-            contentAlignment = Alignment.CenterStart) {
-            // 刻度点
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                repeat(values.size) { i ->
-                    Box(Modifier.size(if (i == selectedIndex) 8.dp else 5.dp).clip(CircleShape)
-                        .background(if (i == selectedIndex) primary else fg2.copy(0.35f)))
-                }
+            }) {
+            val frac = selectedIndex.toFloat() / lastIndex.toFloat()
+            // 灰底轨（粗、圆角）
+            Box(Modifier.fillMaxWidth().height(railH).clip(RoundedCornerShape(railH / 2))
+                .background(fg2.copy(0.25f)).align(Alignment.Center))
+            // 红色已填充段
+            Box(Modifier.width(with(density) { (trackWidth * frac).toDp() })
+                .height(railH).clip(RoundedCornerShape(railH / 2)).background(primary)
+                .align(Alignment.CenterStart))
+            // 白色圆角拇指（SP 同款：圆角矩形 + 柔和阴影），中心对准当前档位
+            val cx = with(density) { (trackWidth * frac).toDp() }
+            Box(Modifier.offset(x = cx - thumbW / 2)
+                .width(thumbW).height(thumbH).clip(RoundedCornerShape(7.dp))
+                .shadow(4.dp, RoundedCornerShape(7.dp)).background(Color.White)
+                .align(Alignment.CenterStart))
+        }
+
+        // 一排刻度小圆点（SP 同款）：当前档红色实心，其余灰色；点击任意点直选该档（含最左 256）
+        Spacer(Modifier.height(2.dp))
+        Row(Modifier.fillMaxWidth().height(14.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            values.indices.forEach { i ->
+                val active = i == selectedIndex
+                Box(Modifier.size(if (active) 9.dp else 6.dp).clip(CircleShape)
+                    .background(if (active) primary else fg2.copy(0.4f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() },
+                        indication = null) { if (!active) onSelect(values[i]) })
             }
-            // 拇指（白色圆钮 + 阴影）
-            val thumbFrac = selectedIndex.toFloat() / lastIndex.toFloat()
-            val thumbOffsetPx = (trackWidth * thumbFrac).toInt()
-            Box(Modifier.offset(x = with(LocalDensity.current) { thumbOffsetPx.toDp() } - 11.dp)
-                .size(22.dp).clip(CircleShape)
-                .background(Color.White)
-                .then(Modifier.padding(0.dp)))
         }
 
         Spacer(Modifier.height(4.dp))
