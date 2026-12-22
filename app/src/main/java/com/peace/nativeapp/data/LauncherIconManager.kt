@@ -11,6 +11,10 @@ import android.content.pm.PackageManager
  *  - .AliasBlack    黑色 Apple 风格图标（满幅黑底 + 自适应图标）
  *  - .AliasOriginal 默认白底黑音符图标
  *  - .AliasWhite    默认白底黑音符图标（与 Original 相同的白图标）
+ *  - .AliasPink     粉 Apple（粉色渐变底 + 白色双音符）
+ *  - .AliasPinkDark 粉 Apple 暗色（深底 + 粉色双音符）
+ *  - .AliasClassicWhite 经典白（白底 + 彩色双音符）
+ *  - .AliasClassicBlack 经典黑（深底 + 彩色双音符）
  * 通过 PackageManager.setComponentEnabledSetting 只启用其中一个，
  * 系统会重建桌面入口并读取该 alias 的 android:icon。
  *
@@ -23,28 +27,32 @@ object LauncherIconManager {
     const val BLACK = "$NS.AliasBlack"
     const val ORIGINAL = "$NS.AliasOriginal"
     const val WHITE = "$NS.AliasWhite"
+    const val PINK = "$NS.AliasPink"
+    const val PINK_DARK = "$NS.AliasPinkDark"
+    const val CLASSIC_WHITE = "$NS.AliasClassicWhite"
+    const val CLASSIC_BLACK = "$NS.AliasClassicBlack"
 
-    private val ALL = listOf(BLACK, ORIGINAL, WHITE)
+    private val ALL = listOf(BLACK, ORIGINAL, WHITE, PINK, PINK_DARK, CLASSIC_WHITE, CLASSIC_BLACK)
 
-    /** 当前实际启用的图标 key："black" / "original" / "white"（以系统 component 状态为准） */
+    /** key 与 alias 的对应顺序（current 判定与切换共用） */
+    private val KEYS = listOf(
+        "black" to BLACK, "original" to ORIGINAL, "white" to WHITE,
+        "pink" to PINK, "pink_dark" to PINK_DARK,
+        "classic_white" to CLASSIC_WHITE, "classic_black" to CLASSIC_BLACK,
+    )
+
+    /** 当前实际启用的图标 key（以系统 component 状态为准） */
     fun current(ctx: Context): String {
         val pm = ctx.packageManager
-        val on = pm.getComponentEnabledSetting(ComponentName(ctx.packageName, BLACK)) ==
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        return when {
-            on -> "black"
-            pm.getComponentEnabledSetting(ComponentName(ctx.packageName, WHITE)) ==
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> "white"
-            else -> "original"
+        for ((key, alias) in KEYS) {
+            if (pm.getComponentEnabledSetting(ComponentName(ctx.packageName, alias)) ==
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return key
         }
+        return "original"
     }
 
     /** 把 key 映射到 alias 全类名 */
-    private fun aliasOf(key: String) = when (key) {
-        "black" -> BLACK
-        "white" -> WHITE
-        else -> ORIGINAL
-    }
+    private fun aliasOf(key: String) = KEYS.firstOrNull { it.first == key }?.second ?: ORIGINAL
 
     /**
      * 切换图标：先把目标 alias 置为 ENABLED，再把其余全部置为 DISABLED。

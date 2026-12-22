@@ -94,16 +94,21 @@ fun PersonalFmPage(
     }
 
     Column(Modifier.fillMaxSize().background(appBg())) {
-        // 顶部返回
+        // 顶部返回（与其它二级页统一：ic_back_web 左箭头图标）
         Box(Modifier.fillMaxWidth().statusBarsPadding().height(52.dp)) {
             Box(
                 Modifier.align(Alignment.CenterStart).padding(start = 16.dp)
                     .size(40.dp).clip(CircleShape)
                     .background(if (isDark) Color(0xFF2A2A30) else Color(0xFFF2F2F4))
-                    .clickable { onBack() },
+                    .clickable { Haptics.tick(); onBack() },
                 Alignment.Center
             ) {
-                Text("‹", color = fg, fontSize = 30.sp, fontWeight = FontWeight.Light)
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.peace.nativeapp.R.drawable.ic_back_web),
+                    contentDescription = "返回",
+                    modifier = Modifier.size(20.dp),
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(fg)
+                )
             }
         }
         LazyColumn(

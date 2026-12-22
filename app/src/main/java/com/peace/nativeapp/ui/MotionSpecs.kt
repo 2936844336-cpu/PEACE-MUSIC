@@ -1,5 +1,7 @@
 package com.peace.nativeapp.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -7,6 +9,13 @@ import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.remember
@@ -52,7 +61,7 @@ object MotionSpecs {
     )
 
     // ===== 标准 NavHost slide（SharedNavHost.kt）=====
-    val NavSlide = tween<Int>(300, easing = FastOutSlowInEasing)
+    val NavSlide = tween<androidx.compose.ui.unit.IntOffset>(300, easing = FastOutSlowInEasing)
 
     // ===== 卡片按压缩放（CoverArtworkEffect.kt）=====
     // 按下：spring(1.0, 438.6) 临界阻尼；松手：spring(0.5, 438.6) 欠阻尼回弹
@@ -78,6 +87,36 @@ object MotionSpecs {
 
     // ===== 播放/暂停图标切换（MainActivity）=====
     const val IconMorphInitialScale = 0.3f
+}
+
+/** 退出转场期间保留最后一帧页面数据，避免可空页面状态清空后出现 !! 崩溃。 */
+@Composable
+fun <T> rememberLastNonNull(value: T?): T? {
+    val last = remember { androidx.compose.runtime.mutableStateOf(value) }
+    if (value != null) last.value = value
+    return last.value
+}
+
+/**
+ * 全局二级页统一转场：短距离右滑 + 轻缩放 + 淡入淡出。
+ * 位移只有页宽的 1/24，避免大幅横移造成眩晕；所有参数由 MotionSpecs 统一驱动。
+ */
+@Composable
+fun SpPageTransition(
+    visible: Boolean,
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = Modifier.fillMaxSize(),
+        enter = fadeIn(tween(190, easing = FastOutSlowInEasing)) +
+            slideInHorizontally(MotionSpecs.NavSlide) { it / 24 } +
+            scaleIn(tween(260, easing = FastOutSlowInEasing), initialScale = 0.985f),
+        exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+            slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { it / 30 } +
+            scaleOut(tween(180, easing = FastOutSlowInEasing), targetScale = 0.99f),
+        content = content,
+    )
 }
 
 /**

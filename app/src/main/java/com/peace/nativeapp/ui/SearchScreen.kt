@@ -15,6 +15,9 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -25,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.peace.nativeapp.R
 import com.peace.nativeapp.data.ApiClient
 import com.peace.nativeapp.data.Platforms
@@ -115,10 +120,18 @@ fun SearchScreen(
     val bg = appBg()
     val text = appFg()
     val sub = appSub()
+    // 搜索结果（二级页）行三点：与播放页/首页同一套玻璃菜单
+    var menuSong by remember { mutableStateOf<Song?>(null) }
+    var menuVisible by remember { mutableStateOf(false) }
+    var menuAnchor by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
+    val shareCtx = androidx.compose.ui.platform.LocalContext.current
+    val searchBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
 
     // 背景铺满全屏（含状态栏后面），仅内容用 contentPadding 给 dock 留白；状态栏 padding 加在内容项上
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     LazyColumn(
-        Modifier.fillMaxSize().background(bg).overScrollVertical(),
+        Modifier.fillMaxSize().background(bg).overScrollVertical()
+            .layerBackdrop(searchBackdrop),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 160.dp)
     ) {
         item {
@@ -159,7 +172,12 @@ fun SearchScreen(
             if (results.isEmpty()) {
                 item { Box(Modifier.fillMaxWidth().height(200.dp), Alignment.Center) { Text("没有找到相关结果", color = sub) } }
             } else {
-                items(results) { song -> SearchSongRow(song, onPlay) }
+                items(results) { song ->
+                    SearchSongRow(song, onPlay, menuOpen = menuSong?.key == song.key,
+                        onMenu = { s, bounds ->
+                            menuSong = s; menuAnchor = bounds; menuVisible = true
+                        })
+                }
             }
         } else {
             item {
@@ -182,6 +200,42 @@ fun SearchScreen(
             }
         }
     }
+    // 统一玻璃三点菜单（页内覆盖，实时采样搜索页内容）
+    if (menuSong != null) {
+        val s = menuSong!!
+        PlayerMoreMenu(
+            currentLevel = "lossless", lyricSize = com.peace.nativeapp.data.AppSettings.lyricSize,
+            speed = com.peace.nativeapp.data.AppSettings.playbackSpeed, sleepMinutes = 0,
+            eqPreset = com.peace.nativeapp.data.AppSettings.eqPresetState.value,
+            onQuality = {}, onLyricSize = {}, onSpeed = {}, onSleep = {}, onSleepAfterSong = {}, onEq = {},
+            onArtist = { menuVisible = false; com.peace.nativeapp.ui.NavBridge.openArtist(s.artistText.split(" / ").first(), s.platform) },
+            onAlbum = { menuVisible = false; com.peace.nativeapp.ui.NavBridge.openAlbum(s) },
+            onAddPlaylist = {
+                menuVisible = false
+                com.peace.nativeapp.data.FavBridge.toggle(s)
+                android.widget.Toast.makeText(shareCtx, "已切换资料库收藏", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onShare = {
+                kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                    val url = com.peace.nativeapp.data.ApiClient.shareUrl(s)
+                    val shareText = "正在听 ${s.name} - ${s.artistText} · Peace Music" + (if (!url.isNullOrEmpty()) "\n$url" else "")
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                    }
+                    runCatching { shareCtx.startActivity(android.content.Intent.createChooser(send, "分享歌曲")) }
+                }
+                menuVisible = false
+            },
+            onDownload = { menuVisible = false },
+            onDismiss = { menuVisible = false },
+            visible = menuVisible,
+            onExited = { menuSong = null },
+            anchorBounds = menuAnchor.takeIf { it != androidx.compose.ui.unit.IntRect.Zero },
+            backdrop = searchBackdrop,
+            triggerTint = appSub(),
+        )
+    }
+    } // Box end
 }
 
 @Composable
@@ -199,7 +253,13 @@ private fun RowScope.GenreCard(genre: Genre, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SearchSongRow(song: Song, onPlay: (Song) -> Unit) {
+private fun SearchSongRow(
+    song: Song,
+    onPlay: (Song) -> Unit,
+    menuOpen: Boolean = false,
+    onMenu: (Song, androidx.compose.ui.unit.IntRect) -> Unit = { _, _ -> },
+) {
+    var btnBounds by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
     Row(Modifier.fillMaxWidth().clickable { onPlay(song) }.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         AsyncImage(
@@ -217,6 +277,20 @@ private fun SearchSongRow(song: Song, onPlay: (Song) -> Unit) {
             Text(song.artistText, color = appSub(), fontSize = 12.sp, maxLines = 1,
                 modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
         }
+        Image(
+            painterResource(R.drawable.ic_more_dots_vert), "更多",
+            Modifier.size(28.dp).alpha(if (menuOpen) 0f else 1f)
+                .onGloballyPositioned { coordinates ->
+                    val position = coordinates.positionInWindow()
+                    btnBounds = androidx.compose.ui.unit.IntRect(
+                        position.x.toInt(), position.y.toInt(),
+                        (position.x + coordinates.size.width).toInt(),
+                        (position.y + coordinates.size.height).toInt(),
+                    )
+                }
+                .clickable { onMenu(song, btnBounds) },
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(appSub()),
+        )
     }
 }
 

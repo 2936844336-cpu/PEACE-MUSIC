@@ -37,6 +37,9 @@ class MainViewModel : ViewModel() {
     // 当前歌曲歌词（逐字）
     private val _lyrics = MutableStateFlow<List<com.peace.nativeapp.data.LyricLine>>(emptyList())
     val lyrics: StateFlow<List<com.peace.nativeapp.data.LyricLine>> = _lyrics.asStateFlow()
+    // 歌词加载中：切歌先清空旧歌词并显示加载态，避免闪现上一首歌词
+    private val _lyricLoading = MutableStateFlow(false)
+    val lyricLoading: StateFlow<Boolean> = _lyricLoading.asStateFlow()
     // 歌词请求序号：快速切歌时只接受最后一次请求的结果，防止旧歌歌词覆盖新歌
     private var lyricReqSeq = 0
 
@@ -47,14 +50,20 @@ class MainViewModel : ViewModel() {
      */
     private fun loadLyric(song: com.peace.nativeapp.data.Song) {
         val seq = ++lyricReqSeq
-        if (song.name.isBlank()) { _lyrics.value = emptyList(); return }
+        // 切歌第一帧就清掉上一首歌词，进入加载态；杜绝"先显示旧歌词，加载完才换"的闪现
+        _lyrics.value = emptyList()
+        if (song.name.isBlank()) { _lyricLoading.value = false; return }
         // 本地音乐：用联网补全时缓存的歌词（LRC），不再重复请求服务器
         if (song.isLocal && song.localLyric.isNotBlank()) {
             _lyrics.value = com.peace.nativeapp.data.LyricParser.parse(song.localLyric)
+            _lyricLoading.value = false
             return
         }
+        _lyricLoading.value = true
         val forceCloud = AppSettings.forceCloudRomaji  // 强制云端音源：只用服务器音译，废弃本地转换
         viewModelScope.launch {
+            // 用 finally 保证任何提前 return（含旧请求作废）都能关掉加载态
+            try {
             val cacheKey = com.peace.nativeapp.data.LyricCache.key(song.name, song.platform, song.songId, song.artistText)
             val pureName = song.name.replace(Regex("""[（(【][^）)】]*[）)】]"""), "").trim()
             // 判断歌词是否为日文（含假名）——决定是否需要 roma
@@ -67,38 +76,66 @@ class MainViewModel : ViewModel() {
             val cachedRaw = data?.let { if (it.yrc.isNotBlank()) it.yrc else it.lrc } ?: ""
             val needFetch = data == null || (isJapanese(cachedRaw) && data.roma.isBlank())
             if (needFetch) {
-                // 关键：先用歌曲【原本的 platform+songId】请求。
-                // 这样服务器能拿精确 songId 直接调网易云拿 romalrc（无需靠歌名/歌手模糊搜，成功率最高）。
-                // 搜索结果/首页推荐里网易云音源的歌，靠这一步才能拿到网易云罗马音。
+                // 用【完整歌名 + 原始 platform+songId】请求：服务端能用精确 songId 直接调音源，
+                // 拿到同源的歌词+译文+roma，成功率最高。
                 var fetched = ApiClient.lyric(song.name, song.platform, song.songId, song.artistText)
                 com.peace.nativeapp.player.PlaybackDiag.log("LYRIC", "req name=${song.name} plat=${song.platform} sid=${song.songId} src=${fetched.source} len=${(fetched.yrc + fetched.lrc).length}")
                 if (seq != lyricReqSeq) return@launch
-                // 没歌词 → 纯歌名+QQ 再试
+                // 完全没歌词 → 用【完整歌名】QQ 再试（绝不用去掉括号的纯歌名，否则"なら"会搜到《光るなら》）
                 if (fetched.yrc.isBlank() && fetched.lrc.isBlank()) {
-                    fetched = ApiClient.lyric(pureName.ifBlank { song.name }, "qq", "", song.artistText)
+                    fetched = ApiClient.lyric(song.name, "qq", "", song.artistText)
                     if (seq != lyricReqSeq) return@launch
-                }
-                // 有歌词但日文没 roma → 用纯歌名+QQ 再取一次（服务器会补网易云 roma）
-                if (isJapanese(if (fetched.yrc.isNotBlank()) fetched.yrc else fetched.lrc) && fetched.roma.isBlank() && pureName.length >= 2) {
-                    val retry = ApiClient.lyric(pureName, "qq", "", song.artistText)
-                    if (seq != lyricReqSeq) return@launch
-                    if (retry.roma.isNotBlank()) fetched = fetched.copy(roma = retry.roma)
                 }
                 data = fetched
                 com.peace.nativeapp.data.LyricCache.save(cacheKey, data)
             }
 
-            // 缓存命中不再二次联网补 roma（避免"先 QQ 后网易云"闪一下）：
-            // 缓存版本已升级 v3，里面存的就是服务器返回的最终数据（外语歌已含网易云 roma）。
+            // 【云端罗马音补取】日文主歌词缺 roma 时补一次。
+            // 教训（390/392 两次回归的根因）：
+            //   ① 绝不能用去掉括号的纯歌名模糊搜（"なら"→搜到《光るなら》等错歌）；
+            //   ② 绝不能"网易云优先+时间轴 ratio 校验"——网易云 roma 时间轴与酷狗逐字歌词
+            //      对不上（实测 ratio 仅 0.17~0.38），会把服务端本来正确的酷狗 roma 丢弃/替换，
+            //      导致"酷狗歌一个罗马音都没有"。
+            // 现在回到最稳逻辑：服务端返回的 roma 本身就是对的（酷狗 KRC/QQ QRC 自带逐音节音译，
+            // 时间轴与歌词精准对齐），优先直接用；只有确实为空时，才用【完整歌名 + 同源QQ】补一次，
+            // 有就合并、没有就算了（交给本地兜底），不做任何会误伤的校验。
+            var cur = data ?: com.peace.nativeapp.data.LyricData()
+            val mainRaw = if (cur.yrc.isNotBlank()) cur.yrc else cur.lrc
+            if ((cur.roma.isBlank() || cur.ruby.isBlank()) && isJapanese(mainRaw) && song.name.length >= 2) {
+                // 只读补取 roma/ruby，绝不覆盖已拿到的主歌词/译文（避免逐字/译文串位）。
+                // 【教训】之前只补 QQ，但大量日文歌 QQ 不返回 roma（实测《明日、僕は君に
+                // 会いに行く。/ワカバ》QQ roma=0），而酷狗完整歌名返回 cloud 逐音节音译 +
+                // kuromoji ruby（汉字读音）——补不到就走本地转换器，汉字不转（"埋 me ki re"）。
+                // 按覆盖率补：酷狗（cloud roma + ruby 覆盖最广）→ QQ → 网易云，全用【完整歌名】
+                // （不去括号，避免"なら"搜到《光るなら》错歌）。roma 和 ruby 分别补齐、互不覆盖。
+                for (rp in listOf("kugou", "qq", "ncm")) {
+                    val retry = ApiClient.lyric(song.name, rp, "", song.artistText)
+                    if (seq != lyricReqSeq) return@launch
+                    var changed = false
+                    if (cur.roma.isBlank() && retry.roma.isNotBlank()) { cur = cur.copy(roma = retry.roma); changed = true }
+                    if (cur.ruby.isBlank() && retry.ruby.isNotBlank()) { cur = cur.copy(ruby = retry.ruby); changed = true }
+                    if (changed) {
+                        com.peace.nativeapp.data.LyricCache.save(cacheKey, cur)
+                        com.peace.nativeapp.player.PlaybackDiag.log("LYRIC", "ROMA-FETCH name=${song.name} via=$rp roma=${retry.roma.length} ruby=${retry.ruby.length}")
+                    }
+                    if (cur.roma.isNotBlank() && cur.ruby.isNotBlank()) break
+                }
+            }
+            data = cur
 
-            val raw = if (data.yrc.isNotBlank()) data.yrc else data.lrc
-            // 允许本地兜底：forceCloud 关时一定用；forceCloud 开但云端 roma 也确实拿不到时，
-            // 仍让本地转换兜底，避免"啥罗马音都没有"（用户诉求优先看到罗马音）。
-            val allowLocal = !forceCloud || data.roma.isBlank()
-            val parsed = com.peace.nativeapp.data.LyricParser.parse(raw, data.tlyric, data.roma, allowLocalRomaji = allowLocal)
-            _lyrics.value = parsed
+            val raw = if (cur.yrc.isNotBlank()) cur.yrc else cur.lrc
+            // 本地兜底【永远开启】：云端 roma 会先挂到对应行；只有某行没挂上时，本地转换
+            // 才补空缺（不会覆盖云端已挂上的读音）。彻底杜绝"云端挂不上+forceCloud 开→
+            // 两头都没有→罗马音全消失"。forceCloud 只影响"是否允许本地转换"的语义保留，
+            // 但即便开着也强制兜底——用户诉求第一优先是"必须能看到罗马音"。
+            val parsed = com.peace.nativeapp.data.LyricParser.parse(raw, cur.tlyric, cur.roma, allowLocalRomaji = true, ruby = cur.ruby)
+            if (seq == lyricReqSeq) _lyrics.value = parsed
             // 同步给播放控制器，供锁屏歌词按播放进度推送当前行
-            com.peace.nativeapp.player.PlayerController.setLockLyricData(parsed, song)
+            if (seq == lyricReqSeq) com.peace.nativeapp.player.PlayerController.setLockLyricData(parsed, song)
+            } finally {
+                // 仅最后一次请求负责关闭加载态，避免旧请求提前 return 误关新歌的加载态
+                if (seq == lyricReqSeq) _lyricLoading.value = false
+            }
         }
     }
 
@@ -463,6 +500,18 @@ class MainViewModel : ViewModel() {
                 }
             }
         }
+        // 把"需要补相似歌曲"回调接上（PlayerController 侧也可主动触发，双保险）
+        com.peace.nativeapp.player.PlayerController.onNeedSimilar = { addSimilar() }
+        // 关闭自动续播：清空由自动续播补进来的相似歌曲（保留用户自己的队列）
+        com.peace.nativeapp.player.PlayerController.onClearSimilar = { clearAutoAdded() }
+        // 【智能换源】播放失败时按 VIP 可用性优先级为同一首歌换其它平台音源（Alive smart_source_switch）
+        com.peace.nativeapp.player.PlayerController.altSourceResolver = { song, tried ->
+            val (url, platform) = com.peace.nativeapp.data.VipFallbackResolver.resolveWithSource(
+                song, _qualityLevel.value, tried
+            )
+            url to platform
+        }
+
         // 切歌时同步当前歌曲 + 歌词（通知/灵动岛/播放页共用状态源）
         viewModelScope.launch {
             com.peace.nativeapp.player.PlayerController.currentIndex.collect { idx ->
@@ -479,6 +528,11 @@ class MainViewModel : ViewModel() {
                         loadLyric(s)
                         // 智能音效：按当前歌曲曲风自动匹配 EQ
                         applySmartEq(s)
+                    }
+                    // 【自动续播】开关打开时，播到倒数第2首就自动追加相似歌曲（与随机独立、可共存）。
+                    // addSimilar 内部 distinctBy 去重、只加没听过的；限定"到队尾才补"，避免每切一首都狂加。
+                    if (com.peace.nativeapp.player.PlayerController.autoContinue.value && list.isNotEmpty() && idx >= list.size - 2) {
+                        addSimilar()
                     }
                 }
             }
@@ -1001,17 +1055,33 @@ class MainViewModel : ViewModel() {
         playInQueue(list, idx)
     }
 
-    /** ∞ 自动推荐：拉取推荐歌曲追加到当前播放队列（不打断当前播放） */
+    /** 自动续播补进来的歌曲 key，用于关闭续播时精准清除（不动用户自己的队列） */
+    private val autoAddedKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** 自动续播：拉取推荐歌曲追加到当前播放队列（不打断当前播放） */
     fun addSimilar(onDone: ((Int) -> Unit)? = null) {
         viewModelScope.launch {
             val sections = ApiClient.recommend()
             val songs = sections.flatMap { it.second }.distinctBy { it.key }.take(30)
             com.peace.nativeapp.player.PlayerController.addToQueue(songs) { n ->
-                if (n == 0) _libToast.value = "相似歌曲已在播放列表中"
-                else _libToast.value = "已添加 $n 首相似歌曲到播放列表"
+                // 记录真正被追加的歌，供关闭自动续播时清除
+                songs.forEach { autoAddedKeys.add(it.key) }
                 onDone?.invoke(n)
             }
         }
+    }
+
+    /**
+     * 关闭自动续播：从播放队列里移除所有"自动补进来"的相似歌曲，恢复用户原始队列。
+     * 正在播放的歌即使属于自动补歌也保留（避免播放中断），只在切到别的歌后这些 key 才彻底消失。
+     */
+    fun clearAutoAdded() {
+        if (autoAddedKeys.isEmpty()) return
+        val cur = com.peace.nativeapp.player.PlayerController.queue.value
+        val currentKey = _currentSong.value?.key
+        val filtered = cur.filter { it.key !in autoAddedKeys || it.key == currentKey }
+        autoAddedKeys.clear()
+        com.peace.nativeapp.player.PlayerController.setQueuePreservingCurrent(filtered)
     }
 
     /** 在指定队列中从 index 播放 */

@@ -108,6 +108,7 @@ fun SearchPage(
     var searched by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(loadRecentSongs()) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
+    var menuVisible by remember { mutableStateOf(false) }
     var dlSong by remember { mutableStateOf<Song?>(null) }
     val shareCtx = androidx.compose.ui.platform.LocalContext.current
     var showRecentMenu by remember { mutableStateOf(false) }
@@ -236,7 +237,7 @@ fun SearchPage(
                                         SongRow(s, s.key == currentKey,
                                             onPlay = { saveRecentSong(s); onPlay(s, results); recent = loadRecentSongs() },
                                             onArtist = { onOpenArtist(s.artistText.split(" / ").first(), s.platform) },
-                                            onMore = { menuSong = s })
+                                            onMore = { menuSong = s; menuVisible = true })
                                     }
                                     // 最后一条结果之后的留白：让最后一条能滚到 dock 之上（对齐首页列表效果）
                                     item { Spacer(Modifier.fillMaxWidth().height(110.dp)) }
@@ -261,7 +262,7 @@ fun SearchPage(
                                     SongRow(s, s.key == currentKey,
                                         onPlay = { onPlay(s, recent) },
                                         onArtist = { onOpenArtist(s.artistText.split(" / ").first(), s.platform) },
-                                        onMore = { menuSong = s })
+                                        onMore = { menuSong = s; menuVisible = true })
                                 }
                             }
                             // 底部留白：确保滚到最后一项时不被 dock+迷你播放器遮挡
@@ -315,21 +316,22 @@ fun SearchPage(
             currentLevel = "lossless", lyricSize = AppSettings.lyricSize,
             speed = AppSettings.playbackSpeed, sleepMinutes = 0, eqPreset = AppSettings.eqPresetState.value,
             onQuality = {}, onLyricSize = {}, onSpeed = {}, onSleep = {}, onSleepAfterSong = {}, onEq = {},
-            onArtist = { menuSong = null; onOpenArtist(song.artistText.split(" / ").first(), song.platform) },
-            onAlbum = { menuSong = null }, onAddPlaylist = { menuSong = null },
+            onArtist = { menuVisible = false; onOpenArtist(song.artistText.split(" / ").first(), song.platform) },
+            onAlbum = { menuVisible = false }, onAddPlaylist = { menuVisible = false },
             onShare = {
                 val s = song
                 kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                     val url = com.peace.nativeapp.data.ApiClient.shareUrl(s)
-                    val text = "正在听 ${s.name} - ${s.artistText} · PEACE MUSIC" + (if (!url.isNullOrEmpty()) "\n$url" else "")
+                    val text = "正在听 ${s.name} - ${s.artistText} · Peace Music" + (if (!url.isNullOrEmpty()) "\n$url" else "")
                     val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                         type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text)
                     }
                     runCatching { shareCtx.startActivity(android.content.Intent.createChooser(send, "分享歌曲")) }
                 }
-                menuSong = null
+                menuVisible = false
             },
-            onDownload = { menuSong = null; dlSong = song }, onDismiss = { menuSong = null }
+            onDownload = { menuVisible = false; dlSong = song }, onDismiss = { menuVisible = false },
+            visible = menuVisible, onExited = { menuSong = null },
         )
     }
     dlSong?.let { com.peace.nativeapp.ui.DownloadSheet(song = it, onDismiss = { dlSong = null }) }

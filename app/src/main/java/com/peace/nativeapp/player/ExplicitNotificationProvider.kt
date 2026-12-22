@@ -61,7 +61,7 @@ class ExplicitNotificationProvider(
         allowLoad: Boolean
     ): MediaNotification {
         val meta = currentItem()?.mediaMetadata
-        val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "PEACE MUSIC"
+        val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "Peace Music"
         val artist = meta?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "未知歌手"
         val isPlaying = playing()
         val artUri = meta?.artworkUri?.toString()

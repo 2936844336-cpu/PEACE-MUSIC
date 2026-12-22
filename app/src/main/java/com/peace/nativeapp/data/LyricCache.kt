@@ -19,10 +19,9 @@ object LyricCache {
 
     /** 生成稳定 key：平台+songId，缺省用 名|歌手 的 MD5 */
     fun key(name: String, platform: String, songId: String, artist: String): String {
-        // v6 前缀：废弃 v5 缓存。网易云独占发行版歌曲（如「世间美好与你环环相扣」）此前被
-        // 缓存了 QQ live 版歌词（段落顺序不同→逐字高亮错位），服务端已改为 ncm 数字ID优先取
-        // 发行版歌词，这里升版本强制重新联网，拉到正确的发行版歌词。
-        val raw = "v6|" + if (songId.isNotBlank()) "$platform:$songId"
+        // v10 前缀：废弃 v9 缓存。服务端已给网易云(仅 lrc、无 yrc)也生成 kuromoji ruby，
+        // 升到 v10 强制重新联网，让网易云独有、酷狗/QQ 没有的歌也能拿到 ruby 汉字读音兜底。
+        val raw = "v10|" + if (songId.isNotBlank()) "$platform:$songId"
                   else "$name|$artist|$platform"
         return try {
             val md5 = MessageDigest.getInstance("MD5").digest(raw.toByteArray(Charsets.UTF_8))
@@ -49,6 +48,7 @@ object LyricCache {
                 roma = j.optString("roma"),
                 cover = j.optString("cover"),
                 source = j.optString("source"),
+                ruby = j.optString("ruby"),
             )
             // 乱码缓存视为未命中，触发重新联网（根治"暂无歌词"）
             if (isGarbled(d.yrc) || isGarbled(d.lrc)) return null
@@ -71,7 +71,7 @@ object LyricCache {
         try {
             val j = JSONObject().apply {
                 put("lrc", d.lrc); put("yrc", d.yrc); put("tlyric", d.tlyric)
-                put("roma", d.roma); put("cover", d.cover); put("source", d.source)
+                put("roma", d.roma); put("cover", d.cover); put("source", d.source); put("ruby", d.ruby)
             }
             sp?.edit()?.putString(key, j.toString())?.apply()
         } catch (e: Exception) {}

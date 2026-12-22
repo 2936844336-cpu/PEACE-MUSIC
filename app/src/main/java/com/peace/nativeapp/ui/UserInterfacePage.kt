@@ -183,28 +183,35 @@ fun UserInterfacePage(onBack: () -> Unit) {
     }
 }
 
-/** 桌面图标二选一：黑色 Apple Music / 原白底黑音符，选中下方红色对勾。 */
+/** 桌面图标选择：黑色 Apple / 原图标 / 白色 Apple / 粉Apple / 粉Apple暗色 / 经典白 / 经典黑，选中下方红色对勾。 */
 @Composable
 private fun LauncherIconOptions(fg: Color, fg2: Color, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     var current by remember { mutableStateOf(com.peace.nativeapp.data.LauncherIconManager.current(ctx)) }
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 22.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconChoice(
-            key = "black", label = "黑色 Apple", selected = current == "black",
-            iconRes = R.drawable.ic_preview_black, fg = fg, fg2 = fg2
-        ) { key -> current = key; onPick(key) }
-        IconChoice(
-            key = "original", label = "原图标", selected = current == "original",
-            iconRes = R.drawable.ic_preview_original, fg = fg, fg2 = fg2
-        ) { key -> current = key; onPick(key) }
-        IconChoice(
-            key = "white", label = "白色 Apple", selected = current == "white",
-            iconRes = R.drawable.ic_preview_original, fg = fg, fg2 = fg2
-        ) { key -> current = key; onPick(key) }
+    val options = listOf(
+        Triple("black", "黑色 Apple", R.drawable.ic_preview_black),
+        Triple("original", "原图标", R.drawable.ic_preview_original),
+        Triple("white", "白色 Apple", R.drawable.ic_preview_original),
+        Triple("pink", "粉Apple", R.drawable.ic_preview_pink),
+        Triple("pink_dark", "粉Apple暗色", R.drawable.ic_preview_pink_dark),
+        Triple("classic_white", "经典白", R.drawable.ic_preview_classic_white),
+        Triple("classic_black", "经典黑", R.drawable.ic_preview_classic_black),
+    )
+    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+        options.chunked(4).forEach { rowItems ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                rowItems.forEach { (key, label, iconRes) ->
+                    IconChoice(
+                        key = key, label = label, selected = current == key,
+                        iconRes = iconRes, fg = fg, fg2 = fg2
+                    ) { k -> current = k; onPick(k) }
+                }
+            }
+        }
     }
 }
 
@@ -219,10 +226,10 @@ private fun IconChoice(
     ) {
         Image(
             painterResource(iconRes), label,
-            Modifier.size(60.dp).clip(RoundedCornerShape(14.dp))
+            Modifier.size(78.dp).clip(RoundedCornerShape(18.dp))
         )
         Spacer(Modifier.height(12.dp))
-        Text(label, color = if (selected) fg else fg2, fontSize = 15.sp)
+        Text(label, color = if (selected) fg else fg2, fontSize = 13.sp, maxLines = 1)
         Spacer(Modifier.height(10.dp))
         ModeRadioDot(selected = selected)
     }
@@ -330,7 +337,7 @@ private fun PhonePreview(
             drawCircle(dotOff, radius = 2.dp.toPx(), center = Offset(w / 2 + 14.dp.toPx(), 134.dp.toPx()))
         }
         Spacer(Modifier.height(12.dp))
-        Text(label, color = if (selected) fg else fg2, fontSize = 15.sp)
+        Text(label, color = if (selected) fg else fg2, fontSize = 13.sp, maxLines = 1)
         Spacer(Modifier.height(10.dp))
         ModeRadioDot(selected = selected)
     }

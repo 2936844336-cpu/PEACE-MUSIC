@@ -1,7 +1,7 @@
 package com.peace.nativeapp.ui
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -29,6 +29,9 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import coil.imageLoader
+import coil.request.ImageRequest
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -42,7 +45,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.URL
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -62,7 +64,7 @@ import kotlin.math.roundToInt
  *  - 交叉淡入 FLOW_FADE_MS(80) 必须小于实际换帧间隔，否则淡入会被下一帧打断、alpha 被反复 snap 到 0，
  *    新帧突然变亮造成闪烁——这正是原来 32ms 帧 + 220ms 淡入会闪的根因。
  *
- * 与 PEACE MUSIC 原有纯色渐变背景相比：零素材依赖（直接用现有封面），切歌时主色平滑过渡。
+ * 与 Peace Music 原有纯色渐变背景相比：零素材依赖（直接用现有封面），切歌时主色平滑过渡。
  */
 /** 流光时间轴缩放：0.5 = 半速，越小越慢。 */
 private const val FLOW_TIME_SCALE = 0.5f
@@ -95,7 +97,8 @@ private const val FLOW_REVEAL_MS = 220
  *   相位值取【相对经过时间 SystemClock.elapsedRealtime()】，不是绝对时间，也不依赖帧时钟。
  */
 private object FlowClock {
-    val phaseMs = mutableLongStateOf(0L)
+    /** 只暴露已经量化的帧编号；同一帧期间不写入 Compose 状态。 */
+    val frameTimeMs = mutableLongStateOf(0L)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var started = false
     private var baseElapsed = 0L
@@ -106,10 +109,16 @@ private object FlowClock {
         baseElapsed = SystemClock.elapsedRealtime()
         scope.launch {
             while (true) {
-                // 相对经过时间：即使从后台回来也不会跳变，永远平滑连续。
-                // delay 是普通挂起，不要求 MonotonicFrameClock，可在 Default 上安全运行。
-                phaseMs.longValue = SystemClock.elapsedRealtime() - baseElapsed
-                delay(16L)
+                // 全局相位仍连续推进，但状态只在真正需要换帧时更新。
+                // 旧实现每 16ms 写一次 phaseMs，即使画面约 192ms 才变化也会让 Compose 参与重组。
+                val elapsed = SystemClock.elapsedRealtime() - baseElapsed
+                val scaled = elapsed.toDouble() * FLOW_TIME_SCALE
+                val frame = (scaled.toLong() / FLOW_FRAME_INTERVAL_MS) * FLOW_FRAME_INTERVAL_MS
+                if (frameTimeMs.longValue != frame) frameTimeMs.longValue = frame
+
+                // 睡到下一个量化边界，保留相同视觉节奏，同时把后台唤醒从约 60 次/秒降到约 5 次/秒。
+                val untilNext = ((frame + FLOW_FRAME_INTERVAL_MS - scaled) / FLOW_TIME_SCALE).toLong()
+                delay(untilNext.coerceIn(16L, (FLOW_FRAME_INTERVAL_MS / FLOW_TIME_SCALE).toLong()))
             }
         }
     }
@@ -146,9 +155,22 @@ private object FlowCoverCache {
     @Synchronized fun put(url: String, bmp: Bitmap) { map[url] = bmp }
 }
 
+/**
+ * 进程级「最新流光帧」缓存——解决切到播放列表面板时流光闪烁。
+ * 播放页与播放列表面板是两个独立 AppleFlowBackground 实例，各自生成帧；面板弹出时
+ * 若从零生成首帧，会出现「纯色→流光」跳变、或与底层播放页帧内容不一致的叠加闪烁。
+ * 共享同一相位时钟 + 同一封面时，同一 frameTimeMs 生成的帧完全一致——
+ * 新实例先直接取缓存帧立即显示，再后台续算，帧内容连续、不再闪。
+ */
+private object FlowFrameCache {
+    @Volatile var lastFrame: Bitmap? = null
+    @Volatile var lastKey: String = ""
+}
+
 /** 从封面 URL 下载并解码一张 Bitmap（后台线程），供流光背景使用。失败返回 null。 */
 @Composable
 fun rememberCoverBitmap(url: String?): Bitmap? {
+    val appContext = LocalContext.current.applicationContext
     // 切歌时不把 bitmap 清空：保留上一张封面直到新封面下载完成，
     // 避免下载空窗期流光掉回「单层模糊封面」再弹回来造成的一次性闪烁。
     var cached by remember { mutableStateOf<Bitmap?>(url?.let { FlowCoverCache.get(it) }) }
@@ -157,10 +179,12 @@ fun rememberCoverBitmap(url: String?): Bitmap? {
         FlowCoverCache.get(url)?.let { cached = it; return@LaunchedEffect }
         val decoded = withContext(Dispatchers.IO) {
             try {
-                val conn = URL(url).openConnection()
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
-                conn.getInputStream().use { BitmapFactory.decodeStream(it) }
+                val request = ImageRequest.Builder(appContext)
+                    .data(url)
+                    .size(512)
+                    .allowHardware(false)
+                    .build()
+                (appContext.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
             } catch (e: Exception) { null }
         }
         if (decoded != null) {
@@ -191,18 +215,17 @@ fun AppleFlowBackground(
 
     // 启动进程级全局时钟（幂等）：与播放页/面板的实例生命周期无关，永不冻结、永不跳变。
     LaunchedEffect(Unit) { FlowClock.start() }
-    // 所有实例共享【同一相位】：切页回来、打开投屏面板时流光位置连续，不会跳进度闪屏。
-    // animate 参数保留以兼容调用方，但不再用它冻结时钟（冻结正是旧版跳变的根源）。
-    val clockMs by FlowClock.phaseMs
-    // 时间轴整体放慢：clockMs 乘以缩放系数后再量化到帧间隔。
-    val scaledTimeMs = (clockMs.toFloat() * FLOW_TIME_SCALE).toLong()
-    val frameTimeMs = (scaledTimeMs / FLOW_FRAME_INTERVAL_MS) * FLOW_FRAME_INTERVAL_MS
+    // 所有实例共享同一量化帧相位：切页回来、打开投屏面板时内容连续。
+    // FlowClock 只在 frameTimeMs 真正变化时发状态，不再以 16ms 间隔触发无效重组。
+    val frameTimeMs by FlowClock.frameTimeMs
 
     // 深色洗色：把底色压暗并加透明，作为三层封面之上的统一色调。
     val washPrimary = remember(c1) { blendColors(c1, Color.Black, 0.28f).copy(alpha = 0.34f).toArgb() }
     val washSecondary = Color.Black.copy(alpha = 0.18f).toArgb()
 
-    var frameBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    // revealMs==0 的场景（播放列表面板/投屏面板）首帧直接复用进程级缓存，
+    // 与底层播放页同相位同封面 → 帧内容一致，弹出不闪；普通播放页仍从 null 自己淡入。
+    var frameBitmap by remember { mutableStateOf<Bitmap?>(if (revealMs == 0) FlowFrameCache.lastFrame else null) }
     var previousFrameBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val frameSwap = remember { Animatable(1f) }
     LaunchedEffect(sourceBitmap, viewportSize, frameTimeMs, washPrimary, washSecondary) {
@@ -213,8 +236,15 @@ fun AppleFlowBackground(
             frameBitmap = null
             return@LaunchedEffect
         }
-        val next = withContext(Dispatchers.Default) {
+        // 缓存命中：同尺寸同相位的帧直接复用，跳过生成（避免弹出时两套实例各生成一遍造成错帧闪）
+        val cacheKey = "${w}x${h}|$frameTimeMs|$washPrimary|${cover.hashCode()}"
+        val cached = if (FlowFrameCache.lastKey == cacheKey) FlowFrameCache.lastFrame else null
+        val next = if (cached != null) cached else withContext(Dispatchers.Default) {
             createFlowFrameBitmap(cover, w, h, frameTimeMs, washPrimary, washSecondary)
+        }
+        if (cached == null) {
+            FlowFrameCache.lastFrame = next
+            FlowFrameCache.lastKey = cacheKey
         }
         val old = frameBitmap
         frameBitmap = next

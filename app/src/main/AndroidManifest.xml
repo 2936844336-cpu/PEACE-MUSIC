@@ -15,7 +15,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
-    <application android:name=".PeaceApplication" android:allowBackup="true" android:label="PEACE MUSIC"
+    <application android:name=".PeaceApplication" android:allowBackup="true" android:label="${appLabel}"
         android:icon="@mipmap/ic_launcher_peace"
         android:roundIcon="@mipmap/ic_launcher_peace"
         android:theme="@style/Theme.PeaceNative" android:hardwareAccelerated="true"
@@ -38,7 +38,7 @@
             android:targetActivity=".MainActivity" android:exported="true"
             android:icon="@mipmap/ic_launcher_black"
             android:roundIcon="@mipmap/ic_launcher_black"
-            android:label="PEACE MUSIC" android:enabled="true">
+            android:label="${appLabel}" android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -48,7 +48,7 @@
             android:targetActivity=".MainActivity" android:exported="true"
             android:icon="@mipmap/ic_launcher_peace"
             android:roundIcon="@mipmap/ic_launcher_peace"
-            android:label="PEACE MUSIC" android:enabled="false">
+            android:label="${appLabel}" android:enabled="false">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -58,7 +58,47 @@
             android:targetActivity=".MainActivity" android:exported="true"
             android:icon="@mipmap/ic_launcher_white_alt"
             android:roundIcon="@mipmap/ic_launcher_white_alt"
-            android:label="PEACE MUSIC" android:enabled="false">
+            android:label="${appLabel}" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".AliasPink"
+            android:targetActivity=".MainActivity" android:exported="true"
+            android:icon="@mipmap/ic_launcher_pink"
+            android:roundIcon="@mipmap/ic_launcher_pink"
+            android:label="${appLabel}" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".AliasPinkDark"
+            android:targetActivity=".MainActivity" android:exported="true"
+            android:icon="@mipmap/ic_launcher_pink_dark"
+            android:roundIcon="@mipmap/ic_launcher_pink_dark"
+            android:label="${appLabel}" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".AliasClassicWhite"
+            android:targetActivity=".MainActivity" android:exported="true"
+            android:icon="@mipmap/ic_launcher_classic_white"
+            android:roundIcon="@mipmap/ic_launcher_classic_white"
+            android:label="${appLabel}" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".AliasClassicBlack"
+            android:targetActivity=".MainActivity" android:exported="true"
+            android:icon="@mipmap/ic_launcher_classic_black"
+            android:roundIcon="@mipmap/ic_launcher_classic_black"
+            android:label="${appLabel}" android:enabled="false">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

@@ -1,16 +1,18 @@
 package com.peace.nativeapp.ui
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import androidx.palette.graphics.Palette
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import coil.imageLoader
+import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.URL
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -23,23 +25,42 @@ import kotlin.math.roundToInt
  */
 private val DEFAULT_COLORS = Pair(Color(0xFF3A4658), Color(0xFF171C26))
 
+/** 同一封面反复打开播放页时直接复用取色结果，避免重复下载、解码和 Palette 计算。 */
+private object CoverColorCache {
+    private val map = object : LinkedHashMap<String, Pair<Color, Color>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Color, Color>>?): Boolean = size > 24
+    }
+
+    @Synchronized fun get(url: String): Pair<Color, Color>? = map[url]
+    @Synchronized fun put(url: String, colors: Pair<Color, Color>) { map[url] = colors }
+}
+
 @Composable
 fun rememberCoverColors(url: String?): Pair<Color, Color> {
-    val colors = remember(url) { mutableStateOf(DEFAULT_COLORS) }
+    val appContext = LocalContext.current.applicationContext
+    val colors = remember(url) { mutableStateOf(url?.let(CoverColorCache::get) ?: DEFAULT_COLORS) }
     LaunchedEffect(url) {
         if (url.isNullOrEmpty()) return@LaunchedEffect
+        CoverColorCache.get(url)?.let {
+            colors.value = it
+            return@LaunchedEffect
+        }
         val result = withContext(Dispatchers.IO) {
             try {
-                val conn = URL(url).openConnection()
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
-                conn.getInputStream().use { input ->
-                    val bitmap = BitmapFactory.decodeStream(input)
-                    if (bitmap != null) extractColors(bitmap) else null
-                }
+                // 走 Coil 统一内存/磁盘缓存，并让解码器直接降采样，避免重复 URLConnection 全尺寸解码。
+                val request = ImageRequest.Builder(appContext)
+                    .data(url)
+                    .size(160)
+                    .allowHardware(false)
+                    .build()
+                val bitmap = (appContext.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
+                if (bitmap != null) extractColors(bitmap) else null
             } catch (e: Exception) { null }
         }
-        if (result != null) colors.value = result
+        if (result != null) {
+            CoverColorCache.put(url, result)
+            colors.value = result
+        }
     }
     return colors.value
 }

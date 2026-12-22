@@ -50,11 +50,11 @@ private fun detectBrand(): Brand {
 private data class BrandGuide(val title: String, val steps: List<String>, val note: String)
 private fun guideFor(b: Brand): BrandGuide = when (b) {
     Brand.OPPO -> BrandGuide("OPPO / 一加 / realme", listOf(
-        "自启动：设置 → 应用管理 → PEACE MUSIC → 允许自启动",
+        "自启动：设置 → 应用管理 → Peace Music → 允许自启动",
         "后台运行：设置 → 应用管理 → 电池 → 允许后台运行",
         "省电策略：设置为「无限制 / 不优化」"), "不同 ColorOS 版本入口略有差异，找不到可在「设置-应用管理」搜索本应用手动开启。")
     Brand.VIVO -> BrandGuide("vivo / iQOO", listOf(
-        "自启动：设置 → 应用 → 自启动 → 允许 PEACE MUSIC",
+        "自启动：设置 → 应用 → 自启动 → 允许 Peace Music",
         "后台高耗电：设置 → 电池 → 后台高耗电 → 允许",
         "省电模式：关闭或把本应用加入白名单"), "找不到入口可在「设置-应用」中搜索本应用手动开启。")
     Brand.XIAOMI -> BrandGuide("小米 / Redmi", listOf(
@@ -66,15 +66,15 @@ private fun guideFor(b: Brand): BrandGuide = when (b) {
         "后台活动：设置 → 电池 → 后台高耗电 → 允许",
         "省电模式：关闭或加入受保护应用"), "找不到入口可在「设置-应用」中搜索本应用手动开启。")
     Brand.MEIZU -> BrandGuide("魅族", listOf(
-        "自启动：设置 → 应用管理 → PEACE MUSIC → 自启动",
+        "自启动：设置 → 应用管理 → Peace Music → 自启动",
         "后台运行：设置 → 电量 → 后台管理 → 允许后台运行",
         "省电：关闭「省电模式」或加入白名单"), "Flyme 版本不同入口略有差异，可在「设置-应用管理」搜索本应用。")
     Brand.SAMSUNG -> BrandGuide("三星", listOf(
-        "后台运行：设置 → 应用程序 → PEACE MUSIC → 电池 → 不受限制的后台使用",
+        "后台运行：设置 → 应用程序 → Peace Music → 电池 → 不受限制的后台使用",
         "自启动：设置 → 应用程序 → 安装的应用 → 开启自启动",
         "省电：关闭「限制后台运行」"), "One UI 版本不同入口略有差异，可在「设置-应用程序」搜索本应用。")
     Brand.OTHER -> BrandGuide("通用设置", listOf(
-        "自启动：在系统「应用管理」中找到 PEACE MUSIC，允许自启动",
+        "自启动：在系统「应用管理」中找到 Peace Music，允许自启动",
         "后台运行：在「电池 / 省电」设置中允许本应用后台运行",
         "省电策略：设为「无限制 / 不优化」并加入白名单"), "不同机型入口略有差异，可在「设置-应用管理」搜索本应用手动开启。")
 }

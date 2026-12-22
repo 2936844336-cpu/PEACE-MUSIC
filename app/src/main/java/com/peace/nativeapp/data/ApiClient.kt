@@ -493,9 +493,11 @@ object ApiClient {
             } catch (e: Exception) { false to e.message.orEmpty() }
         }
 
-    /** 版本信息（网页 api/version） */
-    suspend fun version(): VersionInfo {
-        val json = get("api/version") ?: return VersionInfo()
+    /** 版本信息（网页 api/version）。pkg=当前应用包名，服务端据此返回对应包名的安装包：
+     *  QQ 包名(com.tencent.qqmusic)→QQ 版 APK，peace 包名(com.peace.nativeapp)→peace 版 APK。 */
+    suspend fun version(pkg: String = ""): VersionInfo {
+        val path = if (pkg.isEmpty()) "api/version" else "api/version?pkg=" + java.net.URLEncoder.encode(pkg, "UTF-8")
+        val json = get(path) ?: return VersionInfo()
         return try {
             val o = JSONObject(json)
             VersionInfo(
@@ -505,7 +507,7 @@ object ApiClient {
                 url = o.optString("url", ""),
                 changelog = o.optString("changelog", ""),
                 force = o.optBoolean("force", false),
-                ts = o.optLong("ts", 0)
+                ts = o.optLong("ts", 0).let { if (it in 1 until 100_000_000_000L) it * 1000L else it }
             )
         } catch (e: Exception) { VersionInfo() }
     }
@@ -847,6 +849,7 @@ object ApiClient {
                 roma = j.optString("roma"),
                 cover = j.optString("cover"),
                 source = j.optString("source"),
+                ruby = j.optString("ruby"),
             )
         }.getOrDefault(LyricData())
     }

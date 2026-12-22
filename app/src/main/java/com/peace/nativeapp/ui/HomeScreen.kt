@@ -48,6 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.peace.nativeapp.R
 import com.peace.nativeapp.data.ApiClient
 import com.peace.nativeapp.data.Playlist
@@ -124,22 +126,18 @@ fun HomeScreen(
     var songMenu by remember { mutableStateOf<SongMenuState?>(null) }
 
     // 全局唯一三点菜单：锚定按钮位置展开，同播放页玻璃材质，点外部关闭且不误触
-    if (songMenu != null) {
-        val st = songMenu!!
-        SongMoreMenu(
-            state = st,
-            onPlay = { songMenu = null; onPlay(st.song) },
-            onAddNext = { songMenu = null; onAddNext(st.song); android.widget.Toast.makeText(ctx, "已添加到下一首", android.widget.Toast.LENGTH_SHORT).show() },
-            onFav = { songMenu = null; com.peace.nativeapp.data.FavBridge.toggle(st.song); android.widget.Toast.makeText(ctx, if (st.isFav) "已从资料库移除" else "已添加到资料库", android.widget.Toast.LENGTH_SHORT).show() },
-            onArtist = { songMenu = null; onArtist(st.song) },
-            onShare = { songMenu = null; onShare(st.song) },
-            onDismiss = { songMenu = null }
-        )
-    }
+    var menuVisible by remember { mutableStateOf(false) }
+    val openSongMenu: (SongMenuState) -> Unit = { st -> songMenu = st; menuVisible = true }
+    val closeSongMenu: () -> Unit = { menuVisible = false }
 
     // 标题栏：与其他一级页完全一致（statusBarsPadding + top22 + 30.sp + PageMoreButton），固定不随列表滚动
     // 下拉刷新只包裹列表内容，标题 Row 留在最外层固定；避免下拉时把标题一起拉动（"下滑大标题"残留）
-    androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(bg)) {
+    val homeBackdrop = rememberLayerBackdrop()
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.Column(
+        Modifier.fillMaxSize().background(bg)
+            .layerBackdrop(homeBackdrop)
+    ) {
         androidx.compose.foundation.layout.Row(
             Modifier.fillMaxWidth().statusBarsPadding()
                 .padding(start = 20.dp, end = 16.dp, top = 22.dp, bottom = 12.dp),
@@ -193,7 +191,7 @@ fun HomeScreen(
             // ===== 3. 每日推荐：分页竖列表（每页4首，左右滑动切换，对齐 SP）=====
             if (daily.isNotEmpty()) {
                 item { SectionHead("每日推荐", onOpenSection, "每日推荐", daily) }
-                item { DailyPagedList(daily, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
+                item { DailyPagedList(daily, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = openSongMenu) }
             }
 
             // ===== 4. 小众宝藏佳作：图文故事卡横滑 =====
@@ -231,10 +229,10 @@ fun HomeScreen(
                 }
             }
 
-            // ===== 7. PEACE MUSIC精选：可左右滑动分页列表（同每日推荐）=====
+            // ===== 7. Peace Music精选：可左右滑动分页列表（同每日推荐）=====
             if (newAlbumList.isNotEmpty()) {
-                item { SectionHead("PEACE MUSIC精选", onOpenSection, "PEACE MUSIC精选", newAlbumList) }
-                item { DailyPagedList(newAlbumList, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
+                item { SectionHead("Peace Music精选", onOpenSection, "Peace Music精选", newAlbumList) }
+                item { DailyPagedList(newAlbumList, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = openSongMenu) }
             }
 
             // ===== 8. 排行榜：纯色渐变方块横滑 =====
@@ -262,12 +260,29 @@ fun HomeScreen(
             // ===== 最近播放：左右分页滑动列表（同每日推荐），显示更多 =====
             if (history.isNotEmpty()) {
                 item { SectionHead("最近播放", onOpenSection, "最近播放", history) }
-                item { DailyPagedList(history.take(20), onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = { st -> songMenu = st }) }
+                item { DailyPagedList(history.take(20), onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen = openSongMenu) }
             }
         } // else 分支结束
     } // LazyColumn content 结束
     } // PullToRefreshBox end
     } // Column end
+    // 统一玻璃三点菜单：页内覆盖层实时采样首页内容，与播放页同材质同动画
+    if (songMenu != null) {
+        val st = songMenu!!
+        SongMoreMenu(
+            state = st,
+            backdrop = homeBackdrop,
+            visible = menuVisible,
+            onExited = { songMenu = null },
+            onPlay = { closeSongMenu(); onPlay(st.song) },
+            onAddNext = { closeSongMenu(); onAddNext(st.song); android.widget.Toast.makeText(ctx, "已添加到下一首", android.widget.Toast.LENGTH_SHORT).show() },
+            onFav = { closeSongMenu(); com.peace.nativeapp.data.FavBridge.toggle(st.song); android.widget.Toast.makeText(ctx, if (st.isFav) "已从资料库移除" else "已添加到资料库", android.widget.Toast.LENGTH_SHORT).show() },
+            onArtist = { closeSongMenu(); onArtist(st.song) },
+            onShare = { closeSongMenu(); onShare(st.song) },
+            onDismiss = closeSongMenu,
+        )
+    }
+    } // Box end
 }
 
 @Composable
@@ -373,27 +388,32 @@ private fun FmTurntableRail(
     onOpenRadio: (String, List<Song>) -> Unit,
     onOpenFmDetail: () -> Unit = {}
 ) {
-    val stations = listOf(
-        Triple("私人电台", fmPool.ifEmpty { hot }, "♡"),
-        Triple("热歌电台", hot, "♫"),
-        Triple("飙升电台", charts.getOrNull(1)?.songs?.ifEmpty { hot } ?: hot, "↗"),
-        Triple("新歌电台", charts.getOrNull(2)?.songs?.ifEmpty { hot } ?: hot, "✦"),
-        Triple("私人漫游", (favorites + hot).distinctBy { it.key }, "∞")
-    )
+    val stations = remember(fmPool, charts, hot, favorites) {
+        listOf(
+            Triple("私人电台", fmPool.ifEmpty { hot }, "♡"),
+            Triple("热歌电台", hot, "♫"),
+            Triple("飙升电台", charts.getOrNull(1)?.songs?.ifEmpty { hot } ?: hot, "↗"),
+            Triple("新歌电台", charts.getOrNull(2)?.songs?.ifEmpty { hot } ?: hot, "✦"),
+            Triple("私人漫游", (favorites + hot).distinctBy { it.key }, "∞")
+        )
+    }
     val pagerState = rememberPagerState(pageCount = { stations.size })
     val infiniteTransition = rememberInfiniteTransition(label = "fmSpin")
-    val spin by infiniteTransition.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        // 缓慢匀速旋转（18 秒/圈），如真实唱机般自然，不刺眼
-        animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasing), RepeatMode.Restart),
-        label = "fmSpinAngle"
-    )
-    // 波形节拍：0→1 循环，仅播放时驱动跳动
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-        label = "fmWave"
-    )
+    // 非播放状态不注册无限动画；旧实现即使用户没播放，也会持续驱动旋转和波形时钟。
+    val spin = if (isPlaying) {
+        infiniteTransition.animateFloat(
+            initialValue = 0f, targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasing), RepeatMode.Restart),
+            label = "fmSpinAngle"
+        ).value
+    } else 0f
+    val wavePhase = if (isPlaying) {
+        infiniteTransition.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+            label = "fmWave"
+        ).value
+    } else 0f
     Column {
         HorizontalPager(
             state = pagerState,
@@ -562,6 +582,8 @@ private fun DailyPagedList(
     val pageCount = (songs.size + perPage - 1) / perPage
     if (pageCount == 0) return
     val pagerState = rememberPagerState(pageCount = { pageCount })
+    // 每个分页列表订阅一次收藏集合即可，避免每首歌都建立相同 StateFlow 收集器。
+    val favKeys by com.peace.nativeapp.data.FavBridge.keys.collectAsState()
     Column {
         HorizontalPager(
             state = pagerState,
@@ -573,7 +595,10 @@ private fun DailyPagedList(
                 repeat(perPage) { row ->
                     val idx = page * perPage + row
                     if (idx < songs.size) {
-                        SongListRow(songs[idx], idx + 1, onPlay, onAddNext, onArtist, onShare, currentKey, isPlaying, onMenuOpen)
+                        SongListRow(
+                            songs[idx], idx + 1, onPlay, onAddNext, onArtist, onShare,
+                            currentKey, isPlaying, favKeys.contains(songs[idx].key), onMenuOpen
+                        )
                         if (row < perPage - 1 && idx + 1 < songs.size) {
                             Box(Modifier.fillMaxWidth().padding(start = 64.dp).height(0.5.dp).background(Color(0x1AFFFFFF)))
                         }
@@ -597,11 +622,9 @@ private fun DailyPagedList(
 private fun SongListRow(
     song: Song, index: Int, onPlay: (Song) -> Unit,
     onAddNext: (Song) -> Unit, onArtist: (Song) -> Unit, onShare: (Song) -> Unit,
-    currentKey: String, isPlaying: Boolean,
+    currentKey: String, isPlaying: Boolean, isFav: Boolean,
     onMenuOpen: (SongMenuState) -> Unit = {}
 ) {
-    val favKeys by com.peace.nativeapp.data.FavBridge.keys.collectAsState()
-    val isFav = favKeys.contains(song.key)
     var btnPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Row(Modifier.fillMaxWidth().clickable { onPlay(song) }.padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -632,47 +655,53 @@ data class SongMenuState(
     val anchorX: Float, val anchorY: Float
 )
 
-/** SP 同款玻璃三点菜单：深色半透明圆角卡片 + 图标行，模态覆盖（首页/私人电台等共用） */
+/** SP 同款玻璃三点菜单（v459 页内实时玻璃 + 容器变换动画）：首页/私人电台等共用 */
 @Composable
 fun SongMoreMenu(
     state: SongMenuState,
+    backdrop: com.kyant.backdrop.Backdrop? = null,
+    visible: Boolean = true,
+    onExited: () -> Unit = {},
     onPlay: () -> Unit, onAddNext: () -> Unit, onFav: () -> Unit,
     onArtist: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit
 ) {
     val density = LocalDensity.current
-    val menuW = 200.dp
+    val menuW = 216.dp
     val rowH = 44.dp
-    val menuH = rowH * 5
+    val menuH = rowH * 5 + 16.dp
     val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     // 锚点(px)→dp；菜单往右展开、右边缘对齐 ⋮ 按钮右侧并右移一点；底部空间不足则上翻到按钮上方
     val anchorXdp = with(density) { state.anchorX.toDp() }
     val anchorYdp = with(density) { state.anchorY.toDp() }
     val x = (anchorXdp - menuW + 8.dp).coerceAtLeast(8.dp)
-    val y = if (anchorYdp + menuH + 12.dp < screenH) anchorYdp - 44.dp else (anchorYdp - menuH - 6.dp).coerceAtLeast(8.dp)
-    val surface = if (com.peace.nativeapp.theme.currentIsDark.value) Color(0xFF2C2C2E) else Color(0xFFE8E8ED)
+    val below = anchorYdp + menuH + 12.dp < screenH
+    val y = if (below) anchorYdp - 44.dp else (anchorYdp - menuH - 6.dp).coerceAtLeast(8.dp)
     val fg = if (com.peace.nativeapp.theme.currentIsDark.value) Color.White else Color(0xFF1A1A1A)
+    val xPx = with(density) { x.roundToPx() }
+    val yPx = with(density) { y.roundToPx() }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)
-    ) {
-        // 全屏透明层：吃掉所有点击，只关闭菜单，绝不穿透误触下方列表
-        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } }) {
-            Column(
-                Modifier.offset { IntOffset(x.roundToPx(), y.roundToPx()) }
-                    .shadow(elevation = 18.dp, shape = RoundedCornerShape(16.dp),
-                        ambientColor = Color.Black.copy(0.3f), spotColor = Color.Black.copy(0.25f))
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(surface.copy(0.86f))
-                    .border(0.75.dp, fg.copy(0.10f), RoundedCornerShape(16.dp))
-                    .padding(vertical = 4.dp)
-            ) {
-                MenuItemRow(R.drawable.ic_apple_mp_play, if (state.isPlayingThis) "正在播放" else "立即播放", fg, onPlay, rowH)
-                MenuItemRow(R.drawable.ic_next, "下一首播放", fg, onAddNext, rowH)
-                MenuItemRow(R.drawable.ic_star, if (state.isFav) "从资料库移除" else "添加到资料库", fg, onFav, rowH)
-                MenuItemRow(R.drawable.lib_artist, "前往艺人", fg, onArtist, rowH)
-                MenuItemRow(R.drawable.menu_share, "分享歌曲", fg, onShare, rowH)
-            }
+    Box(Modifier.fillMaxSize()) {
+        // 全屏遮罩：吃掉所有点击，只关闭菜单，绝不穿透误触下方列表
+        Box(
+            Modifier.fillMaxSize()
+                .background(Color.Black.copy(if (backdrop != null) 0.10f else 0f))
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+        )
+        SonifyGlassPanel(
+            coverUrl = null,
+            maxHeight = (screenH - 24.dp).coerceAtLeast(menuH),
+            backdrop = backdrop,
+            visible = visible,
+            onExited = onExited,
+            origin = androidx.compose.ui.graphics.TransformOrigin(1f, if (below) 0f else 1f),
+            shrinkTarget = androidx.compose.ui.geometry.Offset(state.anchorX - xPx, state.anchorY - yPx),
+            modifier = Modifier.offset { IntOffset(xPx, yPx) },
+        ) {
+            MenuItemRow(R.drawable.ic_apple_mp_play, if (state.isPlayingThis) "正在播放" else "立即播放", fg, onPlay, rowH)
+            MenuItemRow(R.drawable.ic_next, "下一首播放", fg, onAddNext, rowH)
+            MenuItemRow(R.drawable.ic_star, if (state.isFav) "从资料库移除" else "添加到资料库", fg, onFav, rowH)
+            MenuItemRow(R.drawable.lib_artist, "前往艺人", fg, onArtist, rowH)
+            MenuItemRow(R.drawable.menu_share, "分享歌曲", fg, onShare, rowH)
         }
     }
 }

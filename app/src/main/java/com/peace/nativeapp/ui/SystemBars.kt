@@ -15,9 +15,9 @@ import android.view.View
 import android.view.ViewTreeObserver
 
 /**
- * 底部导航条让位（照 Sonify）：max(真实系统底部 inset, 20dp 基线)。
- * - 有小白条/三键导航：用真实 inset（三键更大也让位）
- * - 隐藏小白条：inset=0，用 20dp 基线兜底 → dock 位置不变、不贴底
+ * 底部导航条让位：贴合手势条，参考 SP(kasumi) 的贴底观感。
+ * - 有小白条/三键导航：用真实 inset，再叠加很小的贴底留白
+ * - 隐藏小白条：inset=0，用 6dp 基线兜底，避免 dock 贴死屏幕底边
  */
 @Composable
 fun dockBottomPadding(): Dp {
@@ -51,7 +51,10 @@ fun dockBottomPadding(): Dp {
         }
     }
     val real = with(density) { insetPx.intValue.toDp() }
-    return maxOf(real, 20.dp)
+    // 有手势条：直接用真实 inset，dock 贴合手势条上方（不再多垫 20dp）；
+    // 有手势条：用真实 inset，贴合手势条上方（保持下移效果）；
+    // 隐藏小白条 / inset 过小：用 16dp 下限兜底，避免 dock 与折叠迷你条贴死屏幕底、歌名被裁切。
+    return maxOf(real, 16.dp)
 }
 
 /** Modifier 版本：给 dock 容器加底部让位 */

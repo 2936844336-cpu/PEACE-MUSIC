@@ -61,17 +61,34 @@ object VipFallbackResolver {
      * @param level 目标音质档位 key
      * @return 可播放 URL，或 null
      */
-    suspend fun resolve(song: Song, level: String): String? = withContext(Dispatchers.IO) {
-        val members = memberPlatforms()
-        if (members.isEmpty()) return@withContext null
-        Log.d(TAG, "members=${members.joinToString()} song=${song.name}/${song.artistText} src=${song.platform}")
+    suspend fun resolve(song: Song, level: String): String? =
+        resolveWithSource(song, level, emptySet()).first
 
-        // 1) 本平台优先：来源平台正好有会员 → 用本平台 ID 精确取址
+    /**
+     * 智能换源（播放失败时调用，对齐 Alive 的 smart_source_switch）：
+     * 按 VIP 可用性优先级，为同一首歌换一个「没有试过」的平台音源。
+     *
+     * @param song 目标歌曲
+     * @param level 音质档位 key
+     * @param skipPlatforms 已经试过/失败的平台（smartSwitchTried），不再重复
+     * @return Pair(url, platform) —— url 非空表示换源成功，platform 为实际命中的平台；
+     *         url 为空表示所有可用源都试过了，应交给上层跳过这首歌。
+     */
+    suspend fun resolveWithSource(
+        song: Song,
+        level: String,
+        skipPlatforms: Set<String>
+    ): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        val members = memberPlatforms().filter { it !in skipPlatforms }
+        if (members.isEmpty()) return@withContext null to null
+        Log.d(TAG, "switchSource members=${members.joinToString()} skip=${skipPlatforms.joinToString()} song=${song.name}")
+
+        // 1) 本平台优先：来源平台正好有会员且未试过 → 用本平台 ID 精确取址
         if (song.platform in members) {
             val direct = resolveById(song.platform, song, level)
             if (!direct.isNullOrEmpty()) {
                 Log.d(TAG, "native platform hit: ${song.platform} -> ${song.name}")
-                return@withContext direct
+                return@withContext direct to song.platform
             }
         }
 
@@ -81,10 +98,10 @@ object VipFallbackResolver {
             val url = resolveBySearch(plat, song, level)
             if (!url.isNullOrEmpty()) {
                 Log.d(TAG, "fallback to $plat -> ${song.name}")
-                return@withContext url
+                return@withContext url to plat
             }
         }
-        null
+        null to null
     }
 
     /** 用本平台 ID 精确取址（不搜索、不换歌）。 */

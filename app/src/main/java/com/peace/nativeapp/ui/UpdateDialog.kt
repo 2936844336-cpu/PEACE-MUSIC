@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -66,9 +67,10 @@ fun UpdateDialog(
     val lines = remember { parseLog(info.changelog) }
     val sizeMB = if (info.size > 0) String.format("%.1f", info.size / 1048576f) + " MB" else ""
     val dateStr = if (info.ts > 0) {
-        val s = java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.getDefault())
-            .format(java.util.Date(info.ts))
-        s
+        // 兼容服务端秒级/毫秒级时间戳：小于 1e11 视为秒
+        val ms = if (info.ts < 100_000_000_000L) info.ts * 1000L else info.ts
+        java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.getDefault())
+            .format(java.util.Date(ms))
     } else ""
 
     Dialog(onDismissRequest = { if (!downloading && !info.force) onDismiss() },
@@ -77,6 +79,8 @@ fun UpdateDialog(
             .clickable(enabled = false) {}, Alignment.Center) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 34.dp)
+                    .heightIn(max = 620.dp)
+                    .verticalScroll(rememberScrollState())
                     .clip(RoundedCornerShape(24.dp)).background(udCard()).padding(22.dp)
                     .clickable(enabled = false) {}
             ) {
@@ -86,26 +90,29 @@ fun UpdateDialog(
                     Text("✕", color = udSub(), fontSize = 14.sp)
                 }
                 // 图标
-                Image(painterResource(R.mipmap.ic_launcher), "PEACE MUSIC",
+                Image(painterResource(R.mipmap.ic_launcher), "Peace Music",
                     Modifier.align(Alignment.CenterHorizontally).size(72.dp).clip(RoundedCornerShape(18.dp)),
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 Spacer(Modifier.height(10.dp))
-                Text("PEACE MUSIC", color = udSub(), fontSize = 13.sp,
+                Text("Peace Music", color = udSub(), fontSize = 13.sp,
                     modifier = Modifier.align(Alignment.CenterHorizontally))
                 Spacer(Modifier.height(6.dp))
                 Text(if (upToDate) "已是最新版本" else "发现新版本", color = udFg(),
                     fontSize = 22.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.CenterHorizontally))
                 Spacer(Modifier.height(14.dp))
-                // 版本号
-                Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                    Text("v$currentVersion", color = udSub(), fontSize = 15.sp)
+                // 版本号（纵向堆叠，防止超长版本名被挤成竖排）
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("当前 v$currentVersion", color = udSub(), fontSize = 14.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (!upToDate) {
-                        Spacer(Modifier.width(12.dp))
-                        Text("→", color = udSub(), fontSize = 16.sp)
-                        Spacer(Modifier.width(12.dp))
-                        Box(Modifier.clip(RoundedCornerShape(16.dp)).background(UpdateRed).padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            Text("v${info.version}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
+                        Text("↓", color = udSub(), fontSize = 16.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Box(Modifier.clip(RoundedCornerShape(16.dp)).background(UpdateRed)
+                            .padding(horizontal = 16.dp, vertical = 7.dp)) {
+                            Text("新版 v${info.version}", color = Color.White, fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -120,8 +127,8 @@ fun UpdateDialog(
                 // 更新日志卡片
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(udLogBg())
                     .padding(14.dp)) {
-                    Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                        val display = if (upToDate) listOf("你正在使用最新版本 PEACE MUSIC", "持续为你带来更好的音乐体验")
+                    Column(Modifier.fillMaxWidth()) {
+                        val display = if (upToDate) listOf("你正在使用最新版本 Peace Music", "持续为你带来更好的音乐体验")
                                       else lines
                         display.forEach { t ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {

@@ -52,7 +52,7 @@ private fun openUrl(ctx: Context, url: String) {
 
 /** 关于页（二级）：图二 —— 图标横幅 + 软件信息 + 开发者 + 联系 + 致谢入口 */
 @Composable
-fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onReplayGuide: () -> Unit = {}, onCheckUpdate: () -> Unit = {}) {
+fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onLicenses: () -> Unit = {}, onReplayGuide: () -> Unit = {}, onCheckUpdate: () -> Unit = {}) {
     val ctx = LocalContext.current
     val version = remember {
         try {
@@ -111,7 +111,7 @@ fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onReplayGuide: () -> Unit =
                 .border(1.dp, Color.White.copy(if (isDarkBanner) 0.16f else 0.6f), RoundedCornerShape(22.dp)))
             // 高清图标：投影 + 玻璃描边，深色下描边减弱、投影加深增强立体感
             Image(
-                painterResource(R.drawable.app_icon_hd), "PEACE MUSIC 图标",
+                painterResource(R.drawable.app_icon_hd), "Peace Music 图标",
                 Modifier.size(112.dp)
                     .clip(RoundedCornerShape(26.dp))
                     .graphicsLayer {
@@ -130,7 +130,7 @@ fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onReplayGuide: () -> Unit =
         SectionTitle("软件信息")
         InfoCard {
             Column(Modifier.padding(16.dp)) {
-                Text("PEACE MUSIC", color = aboutFg(), fontSize = 16.sp,
+                Text("Peace Music", color = aboutFg(), fontSize = 16.sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 Text(version, color = aboutSub(), fontSize = 13.sp)
@@ -178,6 +178,8 @@ fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onReplayGuide: () -> Unit =
                 Divider()
                 AboutRow("致谢", null, onClick = onAck)
                 Divider()
+                AboutRow("开源项目许可证", "各开源组件的许可证与版权声明", onClick = onLicenses)
+                Divider()
                 AboutRow(
                     "联系开发者", "前往开发者的酷安主页",
                     accent = true,
@@ -185,7 +187,7 @@ fun AboutPage(onBack: () -> Unit, onAck: () -> Unit, onReplayGuide: () -> Unit =
                 )
                 Divider()
                 AboutRow(
-                    "前往我们的 GitHub 开源项目", "查看源码 · 提交 Issue · 一起完善 PEACE MUSIC",
+                    "前往我们的 GitHub 开源项目", "查看源码 · 提交 Issue · 一起完善 Peace Music",
                     accent = true,
                     onClick = { openUrl(ctx, "https://github.com/2936844336-cpu/PEACE-MUSIC") }
                 )
@@ -235,28 +237,35 @@ private fun Divider() {
 }
 
 // ===== 致谢条目 =====
-private data class AckItem(val name: String, val desc: String, val url: String)
+// license / holder 均为各上游仓库公示的真实许可证与版权归属（经 GitHub 许可证接口核实）。
+private data class AckItem(
+    val name: String, val desc: String, val url: String,
+    val license: String, val holder: String
+)
 private data class AckGroup(val title: String, val items: List<AckItem>)
 
 private val ACK_GROUPS = listOf(
     AckGroup("项目", listOf(
-        AckItem("Sonify", "逐字歌词渲染引擎（lyrics-ui patched28）：扫色前沿 / 辉光 / 景深虚化 / 弹簧跟随，本 App 歌词核心。", "https://github.com/XiaoZhi0729/Sonify"),
-        AckItem("Flamingo", "仿 Apple Music 风格的安卓本地音乐播放器（Yos-X）：参考了其歌词解析排版理念与播放界面美学。", "https://github.com/Yos-X/FlamingoHere"),
-        AckItem("kyant0 / Backdrop", "液态玻璃与背景模糊采样（Backdrop / Shape），毛玻璃质感与折射效果。", "https://github.com/Kyant0/Backdrop"),
-        AckItem("PEACE MUSIC Web", "本 App 的数据源与样式参考，网页端同款账号 / 搜索 / 歌单同步。", "https://music.lnjzzyh.xyz"),
-        AckItem("Aura Player", "底部 dock 与液态玻璃设计参考（ColdP/AuraPlayer）。", "https://github.com/ColdP/AuraPlayer"),
+        AckItem("Sonify", "逐字歌词渲染引擎（lyrics-ui patched28）：扫色前沿 / 辉光 / 景深虚化 / 弹簧跟随，本 App 歌词核心。", "https://github.com/XiaoZhi0729/Sonify", "GPL-3.0", "XiaoZhi0729 及贡献者"),
+        AckItem("Flamingo", "仿 Apple Music 风格的安卓本地音乐播放器（Yos-X）：参考了其歌词解析排版理念与播放界面美学。", "https://github.com/Yos-X/FlamingoHere", "详见上游仓库", "Yos-X 及贡献者"),
+        AckItem("AndroidLiquidGlass", "液态玻璃与背景模糊采样（Backdrop / Shape），毛玻璃质感与折射效果。", "https://github.com/Kyant0/AndroidLiquidGlass", "Apache-2.0", "Kyant 及贡献者"),
+        AckItem("Peace Music Web", "本 App 的数据源与样式参考，网页端同款账号 / 搜索 / 歌单同步。", "https://music.lnjzzyh.xyz", "自有项目", "Peace Music / AMISEI"),
+        AckItem("Aura Player", "底部 dock 与液态玻璃设计参考（ColdP/AuraPlayer）。", "https://github.com/ColdP/AuraPlayer", "AGPL-3.0", "ColdP 及贡献者"),
+        AckItem("AliveSmusic", "迷你播放器跟手切歌与全屏播放页切歌动画的实现参考（Aura Player 分支）。", "https://github.com/1989930042-pixel/AliveSmusic", "AGPL-3.0", "btm_m 及贡献者"),
+        AckItem("Halcyon", "Apple Music 风格流光动态封面背景算法来源（动态取色 / 流光时间轴）。", "https://github.com/Kifranei/Halcyon", "Apache-2.0", "Halcyon 贡献者"),
     )),
     AckGroup("开源库", listOf(
-        AckItem("Jetpack Compose", "Android 声明式 UI 框架，全 App 界面基础。", "https://github.com/androidx/androidx"),
-        AckItem("Media3 / ExoPlayer", "播放内核与 MediaSession 后台播放、队列管理。", "https://github.com/androidx/media"),
-        AckItem("Coil", "图片异步加载与缓存。", "https://github.com/coil-kt/coil"),
-        AckItem("OkHttp", "网络请求与 Range 音频头探测。", "https://github.com/square/okhttp"),
-        AckItem("Moshi", "JSON 解析。", "https://github.com/square/moshi"),
-        AckItem("ZXing", "音乐平台扫码登录二维码生成。", "https://github.com/zxing/zxing"),
-        AckItem("Kotlin Coroutines", "异步与并发。", "https://github.com/Kotlin/kotlinx.coroutines"),
-        AckItem("Accompanist", "Compose 扩展集合。", "https://github.com/google/accompanist"),
-        AckItem("Material Color Utilities", "动态取色与主题配色。", "https://github.com/material-foundation/material-color-utilities"),
-        AckItem("AndroidX Palette", "封面取色生成背景渐变。", "https://github.com/androidx/androidx"),
+        AckItem("kuromoji", "日文形态素分析词典：汉字按词转假名读音（ruby），罗马音兜底核心。", "https://github.com/atilika/kuromoji", "Apache-2.0", "atilika 及贡献者"),
+        AckItem("Jetpack Compose", "Android 声明式 UI 框架，全 App 界面基础。", "https://github.com/androidx/androidx", "Apache-2.0", "The Android Open Source Project"),
+        AckItem("Media3 / ExoPlayer", "播放内核与 MediaSession 后台播放、队列管理。", "https://github.com/androidx/media", "Apache-2.0", "The Android Open Source Project"),
+        AckItem("Coil", "图片异步加载与缓存。", "https://github.com/coil-kt/coil", "Apache-2.0", "Coil Contributors"),
+        AckItem("OkHttp", "网络请求与 Range 音频头探测。", "https://github.com/square/okhttp", "Apache-2.0", "Square, Inc."),
+        AckItem("Moshi", "JSON 解析。", "https://github.com/square/moshi", "Apache-2.0", "Square, Inc."),
+        AckItem("ZXing", "音乐平台扫码登录二维码生成。", "https://github.com/zxing/zxing", "Apache-2.0", "ZXing Authors"),
+        AckItem("Kotlin Coroutines", "异步与并发。", "https://github.com/Kotlin/kotlinx.coroutines", "Apache-2.0", "JetBrains s.r.o. 及贡献者"),
+        AckItem("Accompanist", "Compose 扩展集合。", "https://github.com/google/accompanist", "Apache-2.0", "Google / Android Open Source Project"),
+        AckItem("Material Color Utilities", "动态取色与主题配色。", "https://github.com/material-foundation/material-color-utilities", "Apache-2.0", "Google / Material Foundation"),
+        AckItem("AndroidX Palette", "封面取色生成背景渐变。", "https://github.com/androidx/androidx", "Apache-2.0", "The Android Open Source Project"),
     ))
 )
 
@@ -281,7 +290,7 @@ fun AckPage(onBack: () -> Unit) {
         }
 
         Text(
-            "PEACE MUSIC 站在这些优秀开源项目与库的肩膀上。点击任一项前往其主页。",
+            "Peace Music 站在这些优秀开源项目与库的肩膀上。点击任一项前往其主页。",
             color = aboutSub(), fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
         )
@@ -310,6 +319,157 @@ fun AckPage(onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+// ===== 开源项目许可证（合规声明页）=====
+/** 按许可证类型给徽章配色：copyleft（GPL/AGPL）用红，宽松（Apache/MIT）用蓝灰，其他用灰。 */
+private fun licenseTint(license: String): Color = when {
+    license.startsWith("AGPL", ignoreCase = true) -> Color(0xFFE5484D)
+    license.startsWith("GPL", ignoreCase = true) -> Color(0xFFFF8A3D)
+    license.startsWith("Apache", ignoreCase = true) -> Color(0xFF4C8DFF)
+    license.startsWith("MIT", ignoreCase = true) -> Color(0xFF30A46C)
+    else -> aboutSub()
+}
+
+/** 该许可证是否已把全文打包进 App；返回 assets/licenses 下的相对路径，无内置全文返回 null。 */
+private fun licenseAsset(license: String): String? = when {
+    license.startsWith("AGPL") -> "licenses/AGPL-3.0.txt"
+    license.startsWith("GPL") -> "licenses/GPL-3.0.txt"
+    license.startsWith("Apache-2.0") -> "licenses/Apache-2.0.txt"
+    license.startsWith("MIT") -> "licenses/MIT.txt"
+    else -> null
+}
+
+/** 无内置全文时的兜底跳转：指向项目仓库根目录（仓库内含 LICENSE）。 */
+private fun licenseTextUrl(license: String, repoUrl: String): String {
+    if (repoUrl.startsWith("https://github.com/")) return repoUrl
+    return when {
+        license.startsWith("AGPL-3.0") -> "https://www.gnu.org/licenses/agpl-3.0.html"
+        license.startsWith("GPL-3.0") -> "https://www.gnu.org/licenses/gpl-3.0.html"
+        license.startsWith("Apache-2.0") -> "https://www.apache.org/licenses/LICENSE-2.0"
+        license.startsWith("MIT") -> "https://opensource.org/license/mit"
+        else -> repoUrl.ifBlank { "https://spdx.org/licenses/" }
+    }
+}
+
+/**
+ * 开源项目许可证页（三级）：合规声明。
+ * 列出本项目用到的全部上游项目与库，逐条标明版权归属与许可证类型，
+ * 点击项目跳其仓库、点击许可证徽章跳许可证原文。
+ */
+@Composable
+fun LicensePage(onBack: () -> Unit, onOpenLicense: (asset: String, title: String) -> Unit) {
+    val ctx = LocalContext.current
+    Column(
+        Modifier.fillMaxSize().background(aboutBg()).statusBarsPadding()
+            .verticalScroll(rememberScrollState()).padding(bottom = 116.dp)
+    ) {
+        // 返回栏
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(aboutChip())
+                .clickable { Haptics.tick(); onBack() }, Alignment.Center) {
+                Image(painterResource(R.drawable.ic_back_web), "返回", Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(aboutFg()))
+            }
+            Spacer(Modifier.width(12.dp))
+            Text("开源项目许可证", color = aboutFg(), fontSize = 24.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        }
+
+        Text(
+            "Peace Music 依据下列开源项目的许可证要求，保留其版权归属与许可声明。" +
+                "点击项目或许可证徽章前往对应源码仓库查看许可证原文。",
+            color = aboutSub(), fontSize = 13.sp, lineHeight = 19.sp,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+        )
+
+        // 本项目自身声明
+        SectionTitle("本项目")
+        InfoCard {
+            Text(
+                "Peace Music · 4.0.4 Next\n" +
+                    "Copyright © 2026 AMISEI and contributors.\n" +
+                    "本项目使用了下列开源组件；各组件依其各自许可证授权，" +
+                    "版权归对应作者所有。本声明不构成对第三方著作权的转让。",
+                color = aboutSub(), fontSize = 12.sp, lineHeight = 19.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+            )
+        }
+
+        ACK_GROUPS.forEach { group ->
+            SectionTitle(group.title)
+            InfoCard {
+                Column {
+                    group.items.forEachIndexed { i, item ->
+                        if (i > 0) Divider()
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .clickable { Haptics.tick(); openUrl(ctx, item.url) }
+                                .padding(horizontal = 16.dp, vertical = 13.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.name, color = aboutFg(), fontSize = 15.sp,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(8.dp))
+                                // 许可证徽章：点击跳许可证原文
+                                Box(
+                                    Modifier.clip(RoundedCornerShape(6.dp))
+                                        .background(licenseTint(item.license).copy(alpha = 0.16f))
+                                        .clickable {
+                                            Haptics.tick()
+                                            val asset = licenseAsset(item.license)
+                                            if (asset != null) onOpenLicense(asset, item.license)
+                                            else openUrl(ctx, licenseTextUrl(item.license, item.url))
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(item.license, color = licenseTint(item.license),
+                                        fontSize = 11.sp,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                }
+                            }
+                            Spacer(Modifier.height(5.dp))
+                            Text("版权：${item.holder}", color = aboutSub(), fontSize = 11.5.sp)
+                            Spacer(Modifier.height(4.dp))
+                            Text(item.desc, color = aboutSub(), fontSize = 12.sp, lineHeight = 17.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 许可证全文页（四级）：直接显示打包进 App 的许可证原文，无需联网。 */
+@Composable
+fun LicenseTextPage(asset: String, title: String, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val text = remember(asset) {
+        runCatching { ctx.assets.open(asset).bufferedReader().use { it.readText() } }
+            .getOrDefault("许可证全文读取失败：$asset")
+    }
+    Column(
+        Modifier.fillMaxSize().background(aboutBg()).statusBarsPadding()
+            .verticalScroll(rememberScrollState()).padding(bottom = 60.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(aboutChip())
+                .clickable { Haptics.tick(); onBack() }, Alignment.Center) {
+                Image(painterResource(R.drawable.ic_back_web), "返回", Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(aboutFg()))
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(title, color = aboutFg(), fontSize = 20.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        }
+        InfoCard {
+            Text(text, color = aboutSub(), fontSize = 12.sp, lineHeight = 18.sp,
+                modifier = Modifier.padding(16.dp))
         }
     }
 }

@@ -83,6 +83,8 @@ fun SettingsScreen(
     onDataStorage: () -> Unit = {},
     onUserInterface: () -> Unit = {},
     onDiagLog: () -> Unit = {},
+    onTenBandEq: () -> Unit = {},
+    onAutoMix: () -> Unit = {},
 ) {
     val isDark = currentIsDark.value
     val bg = if (isDark) DarkBg else LightBg
@@ -140,7 +142,7 @@ fun SettingsScreen(
             AppSettings.meNickname = fresh.nickname
             AppSettings.meUsername = fresh.username
         }
-        version = ApiClient.version()
+        version = ApiClient.version(com.peace.nativeapp.BuildConfig.APPLICATION_ID)
     }
 
     // 开关状态（本地持久 + 触发重组）
@@ -260,10 +262,10 @@ fun SettingsScreen(
 
             SectionLabel("关于", fg2)
             GroupCard(card) {
-                ValueRow("关于 PEACE MUSIC", "v$appVersionName", fg, fg2, onAbout)
+                ValueRow("关于 Peace Music", "v$appVersionName", fg, fg2, onAbout)
             }
 
-            Text("PEACE MUSIC $appVersionName ($appVersionCode)\n© 2026 PEACE MUSIC",
+            Text("Peace Music $appVersionName ($appVersionCode)\n© 2026 Peace Music",
                 color = fg2, fontSize = 12.sp, modifier = Modifier.fillMaxWidth()
                     .padding(vertical = 24.dp)
                     .clickable {
@@ -292,6 +294,8 @@ fun SettingsScreen(
                     }
                     SectionLabel("音效与播放", fg2)
                     GroupCard(card) {
+                        ValueRow("十段均衡器", "31Hz~16kHz · 软件 DSP 精调", fg, fg2) { onTenBandEq() }
+                        ValueRow("智能自动混音", "BeatNet 节拍分析 · 匹配节奏切歌", fg, fg2) { onAutoMix() }
                         ToggleRow("智能音效", "按歌曲曲风自动匹配 EQ", smartEq, fg, fg2) {
                             smartEq = !smartEq; AppSettings.smartEq = smartEq
                         }
@@ -647,7 +651,7 @@ fun AccountScreen(me: MeInfo, onBack: () -> Unit) {
                     error = painterResource(R.mipmap.ic_launcher))
             }
             Spacer(Modifier.height(14.dp))
-            Text(me.nickname.ifEmpty { "PEACE MUSIC 账户" }, color = fg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(me.nickname.ifEmpty { "Peace Music 账户" }, color = fg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text("账号：${me.username}", color = fg.copy(0.6f), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         }
     }

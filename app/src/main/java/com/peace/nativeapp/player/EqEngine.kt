@@ -56,6 +56,43 @@ object EqEngine {
     fun presetGenre(id: String): String = PRESETS[id]?.genre ?: ""
 
     /**
+     * 【v453】智能音效曲线写入软件十段 EQ（TenBandEqProcessor.State）。
+     * 不再用系统 Equalizer(AudioEffect)——它与自定义音频处理器链叠加会在切歌时造成断流。
+     * 把 16 频点曲线按对数频率归并到软件十段的 10 个中心频点（31..16k）。
+     * 十段 EQ 本身是另一套用户手动设置；这里只写 State，切歌时自动覆盖，用户手动调整时再覆盖回来。
+     */
+    fun applyToSoftwareTenBand(presetId: String) {
+        // 智能音效关闭时完全不碰 State：手动十段 EQ 由 AppSettings/UI 自主写入，二者不再互相覆盖。
+        if (!com.peace.nativeapp.data.AppSettings.smartEq) return
+        val raw = PRESETS[presetId]?.bands
+        if (raw == null || raw.isEmpty()) {
+            // 智能音效=原音：恢复用户手动十段设置（不是简单关闭），让手动十段正常生效。
+            try {
+                com.peace.nativeapp.player.TenBandEqProcessor.State.set(
+                    com.peace.nativeapp.data.AppSettings.tenBandEqEnabled,
+                    com.peace.nativeapp.data.AppSettings.tenBandEqGains
+                )
+            } catch (_: Throwable) {}
+            return
+        }
+        val centers = com.peace.nativeapp.player.TenBandEqualizer.CENTER_FREQUENCIES
+        val ten = FloatArray(centers.size)
+        for (i in centers.indices) {
+            val lo = 20.0 * Math.pow(16000.0 / 20.0, i.toDouble() / centers.size)
+            val hi = 20.0 * Math.pow(16000.0 / 20.0, (i + 1).toDouble() / centers.size)
+            var sum = 0f; var cnt = 0
+            for (j in SITE_FREQS.indices) {
+                val f = SITE_FREQS[j].toDouble()
+                if (f in lo..hi) { sum += raw.getOrElse(j) { 0f }; cnt++ }
+            }
+            ten[i] = if (cnt > 0) sum / cnt else raw.getOrElse((i * raw.size / centers.size).coerceIn(0, raw.size - 1)) { 0f }
+        }
+        // 智能曲线增益可能超过软件十段的 ±12dB；clamp 到合法范围，避免 BiQuad 过载/破音。
+        for (i in ten.indices) ten[i] = ten[i].coerceIn(-12f, 12f)
+        try { com.peace.nativeapp.player.TenBandEqProcessor.State.set(true, ten) } catch (_: Throwable) {}
+    }
+
+    /**
      * 智能音效：按歌曲曲风关键词匹配最合适的音效（网站智能音效同款思路）。
      * genre 关键词 → 音效名；未命中时回退到"哈曼经典"通吃。
      */

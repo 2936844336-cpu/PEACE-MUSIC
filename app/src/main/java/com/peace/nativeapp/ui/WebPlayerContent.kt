@@ -1,6 +1,10 @@
 package com.peace.nativeapp.ui
 
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -16,6 +20,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -40,6 +45,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -54,6 +60,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -92,8 +99,8 @@ fun WebPlayerContent(
     c1: Color,
     c2: Color,
     backdrop: com.kyant.backdrop.Backdrop,
-    progress: Float,
-    durationMs: Long,
+    progressState: State<Float>,
+    durationState: State<Long>,
     onDismiss: () -> Unit,
     onTogglePlay: () -> Unit,
     onPrev: () -> Unit,
@@ -101,6 +108,7 @@ fun WebPlayerContent(
     onSeek: (Float) -> Unit,
     queue: List<Song> = emptyList(),
     lyrics: List<com.peace.nativeapp.data.LyricLine> = emptyList(),
+    lyricLoading: Boolean = false,
     onReorder: (Int, Int) -> Unit = { _, _ -> },
     qualityLevel: String = "lossless",
     lyricSize: Int = 25,
@@ -113,6 +121,8 @@ fun WebPlayerContent(
 ) {
     var lyricMode by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var moreAnchorBounds by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
+    var mainMoreBounds by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
     var showQuality by remember { mutableStateOf(false) }
     var showDownload by remember { mutableStateOf(false) }
     var showArtistEntry by remember { mutableStateOf(false) }
@@ -130,30 +140,40 @@ fun WebPlayerContent(
     val showTranslation by com.peace.nativeapp.data.AppSettings.showTranslationState
     val showPhonetic by com.peace.nativeapp.data.AppSettings.showPhoneticState
     var showLyricMenu by remember { mutableStateOf(false) } // 翻译按钮的二级菜单（发音/翻译/字号）
+    var lyricMenuPresent by remember { mutableStateOf(false) }
+    var qualityPresent by remember { mutableStateOf(false) }
+    LaunchedEffect(showLyricMenu) { if (showLyricMenu) lyricMenuPresent = true }
+    LaunchedEffect(showQuality) { if (showQuality) qualityPresent = true }
     // 播放页大图用高清档（酷狗 stdmusic 400→1000），避免 500x500 在 3x 屏被拉糊；
     // 列表/缩略图仍走 imageUrl(500) 省流量。
     val coverModel = if (song.cover.isNotEmpty()) ApiClient.hdCoverUrl(song.cover) else null
     // 渐进式加载：高清图下载期间先用「低清 500 档」的内存缓存图占位（列表页已加载过，缓存命中），
     // 下载完成后 crossfade 覆盖。这样切进播放页不会先闪一下 ic_launcher 音符占位图。
     val lowCoverModel = if (song.cover.isNotEmpty()) ApiClient.imageUrl(song.cover) else null
-    val coverImageRequest = if (coverModel != null) {
-        coil.request.ImageRequest.Builder(ctxNow)
-            .data(coverModel)
-            .placeholderMemoryCacheKey(lowCoverModel) // 复用低清缓存当占位，消除空窗
-            .crossfade(true)
-            .build()
-    } else null
+    val coverImageRequest = remember(coverModel, lowCoverModel, ctxNow) {
+        if (coverModel != null) {
+            coil.request.ImageRequest.Builder(ctxNow)
+                .data(coverModel)
+                .placeholderMemoryCacheKey(lowCoverModel) // 复用低清缓存当占位，消除空窗
+                .crossfade(true)
+                .build()
+        } else null
+    }
     // 占位改为中性淡色（而非音符图标）：冷启动低清也没缓存时不露难看的音符；真失败才显示 error 图
-    val neutralPlaceholder = androidx.compose.ui.graphics.painter.ColorPainter(Color.White.copy(0.08f))
+    val neutralPlaceholder = remember { androidx.compose.ui.graphics.painter.ColorPainter(Color.White.copy(0.08f)) }
 
     // 复刻 Sonify：歌词页播放中约 2 秒后隐藏控制 UI，进入全屏沉浸歌词；任意交互恢复并重新计时
     var controlsVisible by remember { mutableStateOf(true) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
+    // 是否正在拖动音轨分离音量条。拖动期间冻结自动隐藏计时——用户明确要求：
+    // 「调节音量时先不进全屏歌词，调节完了再进」。松手后才恢复 2 秒隐藏计时。
+    var vocalDragging by remember { mutableStateOf(false) }
     fun revealControls() { controlsVisible = true; lastInteraction = System.currentTimeMillis() }
-    LaunchedEffect(lyricMode, playing, controlsVisible, lastInteraction) {
-        if (lyricMode && playing && controlsVisible) {
+    LaunchedEffect(lyricMode, playing, controlsVisible, lastInteraction, vocalDragging) {
+        if (lyricMode && playing && controlsVisible && !vocalDragging) {
             kotlinx.coroutines.delay(2000)
-            controlsVisible = false
+            // delay 期间可能开始拖动，需再次确认未被拖动才真正隐藏
+            if (!vocalDragging) controlsVisible = false
         }
     }
     LaunchedEffect(lyricMode, playing) {
@@ -176,7 +196,10 @@ fun WebPlayerContent(
     // 流光会被降采样到 256px 再铺满，用 1000 档不但浪费，还要二次下载造成进入时空窗闪烁。
     // 关闭时传 null：rememberCoverBitmap 内部跳过下载，不产生网络开销。
     val flowCover = rememberCoverBitmap(if (flowEnabled) lowCoverModel else null)
+    // 菜单实时玻璃采样层：只包裹流光+内容，菜单覆盖层在其外，避免 backdrop 自引用。
+    val menuBackdrop = rememberLayerBackdrop()
     Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().layerBackdrop(menuBackdrop)) {
         if (flowEnabled) {
             AppleFlowBackground(
                 coverBitmap = flowCover,
@@ -243,8 +266,10 @@ fun WebPlayerContent(
                                         label = "coverScale")
                                     Box(Modifier.weight(1f, fill = true).fillMaxWidth().padding(top = 18.dp, bottom = 20.dp),
                                         contentAlignment = Alignment.Center) {
-                                        AsyncImage(
-                                            model = coverImageRequest, contentDescription = "封面",
+                                        // [COVERFADE] sharedElement 挂到稳定 Box 上保持 morph；
+                                        // 内部用 Crossfade 按歌曲切换做旧封面淡出→新封面淡入，消除切歌硬切闪一下。
+                                        Box(
+                                            contentAlignment = Alignment.Center,
                                             modifier = Modifier
                                                 .sharedElement(
                                                     rememberSharedContentState("playerCover"),
@@ -255,13 +280,30 @@ fun WebPlayerContent(
                                                 .size(bigMetrics.coverSize)
                                                 .clip(RoundedCornerShape(12.dp))
                                                 .background(Color.White.copy(0.08f))
-                                                .clickable { lyricMode = true },
-                                            contentScale = ContentScale.Crop,
-                                            placeholder = neutralPlaceholder, error = painterResource(R.mipmap.ic_launcher))
+                                                .clickable { lyricMode = true }
+                                        ) {
+                                            Crossfade(
+                                                targetState = song.cover,
+                                                animationSpec = tween(300),
+                                                label = "coverSwapBig"
+                                            ) { coverUrl ->
+                                                AsyncImage(
+                                                    model = if (coverUrl.isNotEmpty()) coil.request.ImageRequest.Builder(ctxNow)
+                                                        .data(ApiClient.hdCoverUrl(coverUrl))
+                                                        .placeholderMemoryCacheKey(ApiClient.imageUrl(coverUrl))
+                                                        .build() else null,
+                                                    contentDescription = "封面",
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop,
+                                                    placeholder = neutralPlaceholder, error = painterResource(R.mipmap.ic_launcher))
+                                            }
+                                        }
                                     }
                                     MetaRowShared(song, isFav, { com.peace.nativeapp.data.FavBridge.toggle(song) },
                                         { showMenu = true }, this@AnimatedContent,
-                                        onArtist = { showArtistEntry = true })
+                                        onArtist = { showArtistEntry = true },
+                                        hideMore = true,
+                                        onMoreBounds = { moreAnchorBounds = it; mainMoreBounds = it })
                                 }
                             } else {
                                 // 歌词模式：顶部小图（共享元素终点，同一张图 morph）+ 歌名行 + 歌词
@@ -271,15 +313,31 @@ fun WebPlayerContent(
                                             .clickable { revealControls() },
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        AsyncImage(model = coverImageRequest, contentDescription = "返回播放页",
+                                        // [COVERFADE] 歌词页顶部小图同样做封面交叉过渡，保持 morph。
+                                        Box(
                                             modifier = Modifier
                                                 .sharedElement(
                                                     rememberSharedContentState("playerCover"),
                                                     this@AnimatedContent, boundsTransform = coverTransform)
                                                 .size(52.dp).clip(RoundedCornerShape(8.dp))
-                                                .clickable { lyricMode = false },
-                                            contentScale = ContentScale.Crop,
-                                            placeholder = neutralPlaceholder, error = painterResource(R.mipmap.ic_launcher))
+                                                .clickable { lyricMode = false }
+                                        ) {
+                                            Crossfade(
+                                                targetState = song.cover,
+                                                animationSpec = tween(300),
+                                                label = "coverSwapSmall"
+                                            ) { coverUrl ->
+                                                AsyncImage(
+                                                    model = if (coverUrl.isNotEmpty()) coil.request.ImageRequest.Builder(ctxNow)
+                                                        .data(ApiClient.hdCoverUrl(coverUrl))
+                                                        .placeholderMemoryCacheKey(ApiClient.imageUrl(coverUrl))
+                                                        .build() else null,
+                                                    contentDescription = "返回播放页",
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop,
+                                                    placeholder = neutralPlaceholder, error = painterResource(R.mipmap.ic_launcher))
+                                            }
+                                        }
                                         Spacer(Modifier.width(10.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(song.name, color = Color.White, fontSize = 15.sp,
@@ -290,14 +348,18 @@ fun WebPlayerContent(
                                         }
                                         FavStar(isFav) { com.peace.nativeapp.data.FavBridge.toggle(song) }
                                         Spacer(Modifier.width(8.dp))
-                                        CircleIcon(R.drawable.ic_nowplaying_more, "更多") { showMenu = true }
+                                        CircleIcon(
+                                            R.drawable.ic_nowplaying_more, "更多",
+                                            onBounds = { mainMoreBounds = it; moreAnchorBounds = it },
+                                            hidden = true,
+                                        ) { showMenu = true }
                                     }
                                     Box(Modifier.weight(1f, fill = true).fillMaxWidth()) {
                                         LyricsView(
                                             lyrics = lyrics,
-                                            positionMs = (progress * durationMs).toLong(),
+                                            loading = lyricLoading,
                                             onSeek = onSeek,
-                                            totalDurationMs = durationMs,
+                                            totalDurationMs = durationState.value.takeIf { it > 0 } ?: song.duration,
                                             playing = playing,
                                             showTranslation = showTranslation,
                                             showPhonetic = showPhonetic,
@@ -325,21 +387,33 @@ fun WebPlayerContent(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .graphicsLayer { alpha = ctrlAlpha }
                     ) {
-                        if (com.peace.nativeapp.data.LyricParser.hasLyricDecorations(lyrics)) {
-                            Box(Modifier.padding(start = 6.dp, bottom = 2.dp)) {
+                        // 翻译按钮（左）与人声分离控件（右）对称排列，均随 controlsVisible 显隐。
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            if (com.peace.nativeapp.data.LyricParser.hasLyricDecorations(lyrics)) {
                                 TransBubbleButton(on = showTranslation || showPhonetic) {
                                     showLyricMenu = true; revealControls()
                                 }
+                            } else {
+                                Spacer(Modifier.size(40.dp))
                             }
+                            com.peace.nativeapp.ui.VocalSlider(
+                                onDragState = { dragging -> vocalDragging = dragging }
+                            )
                         }
                         Spacer(Modifier.height(10.dp))
-                        PlayerControls(playing, progress, durationMs, onTogglePlay, onPrev, onNext, onSeek,
-                            onLyrics = { lyricMode = !lyricMode },
-                            onQueue = { showQueue = true },
-                            onCast = { showAudioOutput = true; revealControls() }, activeOutput = activeOutput,
-                            currentLevel = qualityLevel, onQualityClick = { showQuality = true; revealControls() },
-                            audioBadge = audioBadge, enabled = controlsVisible,
-                            lyricsOn = lyricMode && !showQueue, queueOn = showQueue)
+                        WithPlaybackProgress(progressState, durationState, song.duration) { progress, durationMs ->
+                            PlayerControls(playing, progress, durationMs, onTogglePlay, onPrev, onNext, onSeek,
+                                onLyrics = { lyricMode = !lyricMode },
+                                onQueue = { showQueue = true },
+                                onCast = { showAudioOutput = true; revealControls() }, activeOutput = activeOutput,
+                                currentLevel = qualityLevel, onQualityClick = { showQuality = true; revealControls() },
+                                audioBadge = audioBadge, enabled = controlsVisible,
+                                lyricsOn = lyricMode && !showQueue, queueOn = showQueue)
+                        }
                         Spacer(Modifier.height(16.dp))
                     }
                 }
@@ -348,21 +422,23 @@ fun WebPlayerContent(
             if (!lyricMode) {
                 Column(Modifier.fillMaxWidth()) {
                     Spacer(Modifier.height(14.dp))
-                    PlayerControls(playing, progress, durationMs, onTogglePlay, onPrev, onNext, onSeek,
-                        onLyrics = { lyricMode = true },
-                        onQueue = { showQueue = true },
-                        onCast = { showAudioOutput = true }, activeOutput = activeOutput,
-                        currentLevel = qualityLevel, onQualityClick = { showQuality = true; revealControls() },
-                        audioBadge = audioBadge,
-                        lyricsOn = lyricMode && !showQueue, queueOn = showQueue)
+                    WithPlaybackProgress(progressState, durationState, song.duration) { progress, durationMs ->
+                        PlayerControls(playing, progress, durationMs, onTogglePlay, onPrev, onNext, onSeek,
+                            onLyrics = { lyricMode = true },
+                            onQueue = { showQueue = true },
+                            onCast = { showAudioOutput = true }, activeOutput = activeOutput,
+                            currentLevel = qualityLevel, onQualityClick = { showQuality = true; revealControls() },
+                            audioBadge = audioBadge,
+                            lyricsOn = lyricMode && !showQueue, queueOn = showQueue)
+                    }
                     Spacer(Modifier.height(16.dp))
                 }
             }
             }
+        }
 
         // ===== 面板层 =====
-        if (showMenu) {
-            PlayerMoreMenu(
+        PlayerMoreMenu(
                 currentLevel = qualityLevel,
                 lyricSize = lyricSize,
                 speed = com.peace.nativeapp.data.AppSettings.playbackSpeed,
@@ -386,7 +462,7 @@ fun WebPlayerContent(
                     // 对齐网页：请求服务器生成歌曲短链，分享文本带链接
                     kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                         val url = com.peace.nativeapp.data.ApiClient.shareUrl(song)
-                        val shareText = "正在听 ${song.name} - ${song.artistText} · PEACE MUSIC" +
+                        val shareText = "正在听 ${song.name} - ${song.artistText} · Peace Music" +
                             (if (!url.isNullOrEmpty()) "\n$url" else "")
                         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -398,9 +474,15 @@ fun WebPlayerContent(
                 onDownload = { showMenu = false; showDownload = true },
                 onDismiss = { showMenu = false },
                 showDownload = com.peace.nativeapp.data.AppSettings.downloadEnabled,
+                visible = showMenu,
+                anchorBounds = moreAnchorBounds.takeIf { it != androidx.compose.ui.unit.IntRect.Zero },
+                morphAnchor = mainMoreBounds.takeIf { it != androidx.compose.ui.unit.IntRect.Zero },
+                onOpen = { showMenu = true },
+                triggerTint = Color.White,
+                menuCoverUrl = if (song.cover.isNotEmpty()) com.peace.nativeapp.data.ApiClient.imageUrl(song.cover) else null,
+                backdrop = menuBackdrop,
             )
-        }
-        if (showLyricMenu) {
+        if (lyricMenuPresent) {
             com.peace.nativeapp.ui.LyricDisplayMenu(
                 showPhonetic = showPhonetic,
                 showTranslation = showTranslation,
@@ -416,15 +498,21 @@ fun WebPlayerContent(
                 },
                 onLyricSize = { onLyricSizeChange(it) },
                 onDismiss = { showLyricMenu = false },
+                backdrop = menuBackdrop,
+                visible = showLyricMenu,
+                onExited = { lyricMenuPresent = false },
             )
         }
         if (showDownload) {
             com.peace.nativeapp.ui.DownloadSheet(song = song, onDismiss = { showDownload = false })
         }
-        if (showQuality) QualityMenuCard(
+        if (qualityPresent) QualityMenuCard(
             currentLevel = qualityLevel,
             onSelect = { onQualityChange(it.key); showQuality = false },
             onDismiss = { showQuality = false },
+            backdrop = menuBackdrop,
+            visible = showQuality,
+            onExited = { qualityPresent = false },
         )
         if (showArtistEntry) {
             com.peace.nativeapp.ui.ArtistEntrySheet(
@@ -437,19 +525,38 @@ fun WebPlayerContent(
                 onDismiss = { showArtistEntry = false },
             )
         }
-        if (showQueue) HistoryPanel(song, playing, queue, c1, c2,
-            progress = progress, durationMs = durationMs, onSeek = onSeek,
-            onDismiss = { showQueue = false }, onTogglePlay = onTogglePlay,
-            onPrev = onPrev, onNext = onNext, onOpenLyrics = { showQueue = false; lyricMode = true },
-            onReorder = onReorder, currentLevel = qualityLevel, audioBadge = audioBadge,
-            onAddSimilar = { com.peace.nativeapp.ui.NavBridge.addSimilar() },
-            onMore = { showMenu = true })
+        if (showQueue) WithPlaybackProgress(progressState, durationState, song.duration) { progress, durationMs ->
+            HistoryPanel(song, playing, queue, c1, c2,
+                progress = progress, durationMs = durationMs, onSeek = onSeek,
+                onDismiss = { showQueue = false }, onTogglePlay = onTogglePlay,
+                onPrev = onPrev, onNext = onNext, onOpenLyrics = { showQueue = false; lyricMode = true },
+                onReorder = onReorder, currentLevel = qualityLevel, audioBadge = audioBadge,
+                onAddSimilar = { com.peace.nativeapp.ui.NavBridge.addSimilar() },
+                onMore = { bounds -> moreAnchorBounds = bounds; mainMoreBounds = bounds; showMenu = true })
+        }
         if (showComments) CommentsPanel(song, c1, c2, onDismiss = { showComments = false })
         if (showAudioOutput) AudioOutputSheet(
             songName = song.name, artist = song.artistText, coverUrl = coverModel,
             c1 = c1, c2 = c2, playing = playing, onDismiss = { showAudioOutput = false },
         )
     }
+}
+
+/**
+ * 高频播放进度只在这个局部作用域读取。
+ * 根页面、封面、动态背景和工具栏不再跟随 80ms 走表重组；时长未返回时沿用歌曲元数据。
+ */
+@Composable
+private fun WithPlaybackProgress(
+    progressState: State<Float>,
+    durationState: State<Long>,
+    fallbackDurationMs: Long,
+    content: @Composable (progress: Float, durationMs: Long) -> Unit,
+) {
+    val progress by progressState
+    val reportedDuration by durationState
+    val durationMs = if (reportedDuration > 0) reportedDuration else fallbackDurationMs
+    content(progress, durationMs)
 }
 
 /** 翻译开关按钮：SP 同款"气泡带文/A"图标（on 实心底 / off 描边底）。 */
@@ -480,7 +587,7 @@ private fun TransBubbleButton(on: Boolean, modifier: Modifier = Modifier, onClic
 @Composable
 private fun LyricsView(
     lyrics: List<com.peace.nativeapp.data.LyricLine>,
-    positionMs: Long,
+    loading: Boolean = false,
     onSeek: (Float) -> Unit,
     totalDurationMs: Long,
     playing: Boolean = true,
@@ -493,12 +600,17 @@ private fun LyricsView(
 ) {
     if (lyrics.isEmpty()) {
         Box(Modifier.fillMaxSize(), Alignment.Center) {
-            Text("暂无歌词", color = Color.White.copy(0.4f), fontSize = 16.sp)
+            if (loading) {
+                // 切歌加载中：静态提示，避免误以为没歌词 / 闪现上一首歌词
+                Text("歌词加载中…", color = Color.White.copy(0.5f), fontSize = 15.sp)
+            } else {
+                Text("暂无歌词", color = Color.White.copy(0.4f), fontSize = 16.sp)
+            }
         }
         return
     }
 
-    // 歌词数据 → SyncedLyrics。发音/译文开关变化时重建副行内容（走 translation 通道渲染）。
+    // 歌词数据 → SyncedLyrics。发音/译文开关变化时重建。
     val synced = remember(lyrics, showTranslation, showPhonetic) {
         lyrics.toSyncedLyrics(showTranslation = showTranslation, showPhonetic = showPhonetic)
     }
@@ -655,7 +767,7 @@ private fun MetaRow(song: Song, coverModel: String?, isFav: Boolean, onFav: () -
         Spacer(Modifier.width(12.dp))
         FavStar(isFav, onFav)
         Spacer(Modifier.width(12.dp))
-        CircleIcon(R.drawable.ic_nowplaying_more, "更多", onMore)
+        CircleIcon(R.drawable.ic_nowplaying_more, "更多", onClick = onMore)
     }
 }
 
@@ -669,11 +781,31 @@ private fun FavStar(on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CircleIcon(res: Int, desc: String, onClick: () -> Unit) {
+private fun CircleIcon(
+    res: Int,
+    desc: String,
+    onBounds: ((androidx.compose.ui.unit.IntRect) -> Unit)? = null,
+    hidden: Boolean = false,
+    onClick: () -> Unit,
+) {
     val tick = rememberTick()
+    val boundsModifier = if (onBounds != null) {
+        Modifier.onGloballyPositioned { coordinates ->
+            val position = coordinates.positionInWindow()
+            onBounds(
+                androidx.compose.ui.unit.IntRect(
+                    position.x.toInt(), position.y.toInt(),
+                    (position.x + coordinates.size.width).toInt(),
+                    (position.y + coordinates.size.height).toInt(),
+                )
+            )
+        }
+    } else Modifier
     // 完全对齐 SP：三点图标自带圆底，28dp，与收藏星同源同尺寸
+    // hidden：形变模式下视觉按钮由菜单覆盖层的收起态绘制（同像素），这里只保留占位与锚点上报
     Image(painterResource(res), desc,
-        Modifier.size(28.dp).clickable { tick(); onClick() },
+        Modifier.size(28.dp).then(boundsModifier)
+            .then(if (hidden) Modifier.alpha(0f) else Modifier.clickable { tick(); onClick() }),
         colorFilter = ColorFilter.tint(Color.White))
 }
 
@@ -684,6 +816,9 @@ private fun SeekRow(progress: Float, durationMs: Long, onSeek: (Float) -> Unit,
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf(0f) }
     val shown = if (dragging) dragFraction else progress
+    // 已缓冲进度：ExoPlayer bufferedPosition / duration，画在灰轨与播放亮段之间（主流 app 的暗影加载段）
+    val bufferedMs by com.peace.nativeapp.player.PlayerController.buffered.collectAsState()
+    val bufferedFraction: Float = if (durationMs > 0) (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     // 进度条手势区：可视条 7dp 居中，外面包一层共 22dp 的触摸区方便点按；
     // 但真正生效严格限制在中间 ±11dp 内 —— 手指落到下方音质胶囊行时不响应，修复误触。
     val touchHalf = 11.dp
@@ -716,6 +851,12 @@ private fun SeekRow(progress: Float, durationMs: Long, onSeek: (Float) -> Unit,
         contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
             .background(Color.White.copy(0.18f))) {
+            // 缓冲暗影段：比灰轨(0.18)明显更亮、比播放段(0.85)暗，直观显示已预缓冲的音频区间。
+            // v402 修正：旧值 0.14 比灰轨还暗导致看不见；现提到 0.42，缓冲进度清晰可见。
+            if (bufferedFraction > shown) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(bufferedFraction)
+                    .background(Color.White.copy(0.42f)))
+            }
             Box(Modifier.fillMaxHeight().fillMaxWidth(shown.coerceIn(0.02f, 1f))
                 .background(Color.White.copy(0.85f)))
         }
@@ -943,7 +1084,9 @@ private fun QualityChipWithIcon(text: String, onClick: (() -> Unit)? = null) {
 private fun SharedTransitionScope.MetaRowShared(
     song: Song, isFav: Boolean, onFav: () -> Unit, onMore: () -> Unit,
     animatedScope: androidx.compose.animation.AnimatedVisibilityScope,
-    onArtist: () -> Unit = {}
+    onArtist: () -> Unit = {},
+    onMoreBounds: ((androidx.compose.ui.unit.IntRect) -> Unit)? = null,
+    hideMore: Boolean = false,
 ) {
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -955,7 +1098,7 @@ private fun SharedTransitionScope.MetaRowShared(
         Spacer(Modifier.width(12.dp))
         FavStar(isFav, onFav)
         Spacer(Modifier.width(12.dp))
-        CircleIcon(R.drawable.ic_nowplaying_more, "更多", onMore)
+        CircleIcon(R.drawable.ic_nowplaying_more, "更多", onBounds = onMoreBounds, hidden = hideMore, onClick = onMore)
     }
 }
 
@@ -967,4 +1110,187 @@ private fun formatTime(ms: Long): String {
 
 private fun toast(ctx: android.content.Context, msg: String) {
     android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+}
+
+/**
+ * SP 同款音轨分离控件（视觉对齐 Sonify VocalSeparationPill）：
+ *  - 收起态：40dp 方形玻璃图标，与翻译按钮对称；
+ *  - 展开态：竖向音量条，白色水位自底部生长，图标在水位内用 DstOut 镂空；
+ *  - 双极性三段：中点(0.5)=原声→收起方图标；往下=去伴奏只留人声；往上=去人声只留伴奏。
+ * 仅随控件显隐（由父级 ctrlAlpha 控制），全屏歌词隐藏控件时本控件一并隐藏。
+ */
+@Composable
+fun VocalSlider(
+    modifier: Modifier = Modifier,
+    onDragState: (Boolean) -> Unit = {},
+) {
+    val boxW = 40.dp          // 收起态方形边长（与翻译按钮一致）
+    val heightOff = 40.dp     // 收起态高度 = 方形
+    val heightOn = 96.dp      // 展开态音量条高度
+    val iconSize = 28.dp
+    val iconBottomPad = 3.dp
+    val centerEps = 0.04f     // 距中点此范围内视为"原声/关闭"
+
+    var dragging by remember { mutableStateOf(false) }
+    var strength by remember { mutableFloatStateOf(
+        com.peace.nativeapp.data.AppSettings.vocalMixStrength
+    ) }
+    // 展开/收起是独立状态：调节（拖动）过程中音量条始终显示，不会因经过中点而收起；
+    // 只有明确点击方图标才收起。
+    var expanded by remember { mutableStateOf(
+        kotlin.math.abs(strength - 0.5f) > centerEps
+    ) }
+    // 展开态水位 = strength（0..1），自底部生长；中点有一条刻度线标示"原声"。
+    val fillFraction by animateFloatAsState(
+        targetValue = strength.coerceIn(0f, 1f),
+        animationSpec = if (dragging) snap() else spring(dampingRatio = 0.7f, stiffness = 700f),
+        label = "vocalFill"
+    )
+    val collapsed = !expanded
+    val pillH by animateDpAsState(if (collapsed) heightOff else heightOn, label = "vocalH")
+
+    fun commit(v: Float) {
+        strength = v.coerceIn(0f, 1f)
+        com.peace.nativeapp.data.AppSettings.vocalMixStrength = strength
+    }
+    // 松手只结束拖动，绝不自动收起音量条；通知父级解除"调节中"冻结，
+    // 并从这一刻重新开始 2 秒计时——即"调节完再进全屏歌词"。
+    fun settle() {
+        dragging = false
+        onDragState(false)
+    }
+    // 组件移除/切歌时兜底解除冻结，避免 vocalDragging 卡在 true 导致控件永不隐藏
+    DisposableEffect(Unit) {
+        onDispose { onDragState(false) }
+    }
+
+    val iconDesc = when {
+        collapsed -> "音轨分离（点击展开）"
+        strength < 0.5f -> "只保留人声 · 去伴奏 ${((0.5f - strength) * 200).toInt()}%"
+        else -> "只保留伴奏 · 去人声 ${((strength - 0.5f) * 200).toInt()}%"
+    }
+
+    Box(modifier) {
+        Box(
+            Modifier.size(boxW, pillH)
+                .clip(RoundedCornerShape(if (collapsed) 10.dp else boxW / 2))
+                .graphicsLayer {
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                }
+                .drawBehind {
+                    // 底衬与翻译按钮严格统一：收起态 0.40 半透明白（= ic_translate_sp_on 的 fillAlpha 0.40），
+                    // 叠在下方已模糊的歌词背景上即为毛玻璃质感；图标再挖空透背景，整块观感与翻译完全一致。
+                    // 展开态 0.16 玻璃底让白色水位清晰可见。
+                    drawRect(Color.White.copy(alpha = if (collapsed) 0.40f else 0.16f))
+                    if (!collapsed && fillFraction > 0f) {
+                        val fillPx = size.height * fillFraction
+                        drawRect(
+                            color = Color.White,
+                            topLeft = Offset(0f, size.height - fillPx),
+                            size = androidx.compose.ui.geometry.Size(size.width, fillPx)
+                        )
+                        // 中点"原声"刻度线
+                        val midY = size.height * 0.5f
+                        drawLine(
+                            color = Color(0xFF123A63).copy(alpha = 0.35f),
+                            start = Offset(size.width * 0.18f, midY),
+                            end = Offset(size.width * 0.82f, midY),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragStart = { dragging = true; expanded = true; onDragState(true) },
+                        onVerticalDrag = { change, dy ->
+                            change.consume()
+                            // 上拖(dy<0)→strength 增大→去人声；下拖(dy>0)→去伴奏
+                            val span = heightOn.toPx().coerceAtLeast(1f)
+                            commit(strength - dy / span)
+                        },
+                        onDragEnd = { settle() },
+                        onDragCancel = { settle() }
+                    )
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    if (!dragging) {
+                        if (collapsed) {
+                            // 收起态点击→仅展开音量条，水位保持当前值（默认中点=原声）。
+                            // 不再自动跳到 0.72 偏大档——那会让用户觉得"默认就这么大"，
+                            // 且被写入持久化后切歌重建读到它，表现为"一切歌又变多"。
+                            expanded = true
+                        } else {
+                            // 展开态点击→回原声并收起方图标
+                            commit(0.5f)
+                            expanded = false
+                        }
+                    }
+                },
+            contentAlignment = if (collapsed) Alignment.Center else Alignment.BottomCenter
+        ) {
+            // 收起态图标垂直居中（对齐翻译按钮），展开态贴底落在水位里。
+            val effBottomPad = if (collapsed) 0.dp else iconBottomPad
+            Box(Modifier.padding(bottom = effBottomPad).size(iconSize)) {
+                if (collapsed) {
+                    // 收起态：与翻译按钮完全一致的"挖空透背景"图标。
+                    // 翻译 drawable 用 evenOdd 把图标从 0.68 白底挖空（透出背景色 → 图标呈深蓝灰）；
+                    // 这里用 DstOut 在离屏层把图标从同一块 0.68 白底挖掉，观感/透明度完全统一。
+                    androidx.compose.material3.Icon(
+                        painter = painterResource(R.drawable.ic_vocal_separation),
+                        contentDescription = iconDesc,
+                        modifier = Modifier.fillMaxSize().drawWithContent {
+                            val paint = androidx.compose.ui.graphics.Paint().apply {
+                                blendMode = androidx.compose.ui.graphics.BlendMode.DstOut
+                            }
+                            drawContext.canvas.saveLayer(
+                                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                                paint
+                            )
+                            this@drawWithContent.drawContent()
+                            drawContext.canvas.restore()
+                        },
+                        tint = Color.White
+                    )
+                } else {
+                    // 展开态：深色图标打底；在"浸水区"用 DstOut 挖空换成白色水位效果。
+                    val iconTint = Color(0xFF123A63)
+                    androidx.compose.material3.Icon(
+                        painter = painterResource(R.drawable.ic_vocal_separation),
+                        contentDescription = iconDesc,
+                        modifier = Modifier.fillMaxSize(),
+                        tint = iconTint
+                    )
+                    if (fillFraction > 0f) {
+                        androidx.compose.material3.Icon(
+                            painter = painterResource(R.drawable.ic_vocal_separation),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize().drawWithContent {
+                                val fillPx = size.height * fillFraction
+                                val iconTopFromPill = (pillH.toPx() - iconBottomPad.toPx() - iconSize.toPx())
+                                val holeTop = (iconTopFromPill + iconSize.toPx() - fillPx).coerceAtLeast(0f)
+                                    .coerceAtMost(size.height)
+                                if (holeTop < size.height) {
+                                    clipRect(top = holeTop) {
+                                        val paint = androidx.compose.ui.graphics.Paint().apply {
+                                            blendMode = androidx.compose.ui.graphics.BlendMode.DstOut
+                                        }
+                                        drawContext.canvas.saveLayer(
+                                            androidx.compose.ui.geometry.Rect(0f, holeTop, size.width, size.height),
+                                            paint
+                                        )
+                                        this@drawWithContent.drawContent()
+                                        drawContext.canvas.restore()
+                                    }
+                                }
+                            },
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

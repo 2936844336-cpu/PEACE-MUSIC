@@ -15,14 +15,31 @@ android {
         applicationId = "com.tencent.qqmusic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 373
-        versionName = "4.0.3 Next"
+        versionCode = 464
+        versionName = "4.0.5"
+        // 应用名走占位符：原版=PEACE MUSIC，共存版=PEACE MUSIC (共存版)
+        manifestPlaceholders["appLabel"] = "Peace Music"
+    }
+    // 共存版：改包名后缀，可与原版同时安装、互不覆盖
+    flavorDimensions += "edition"
+    productFlavors {
+        create("normal") {
+            dimension = "edition"
+        }
+        create("coexist") {
+            dimension = "edition"
+            // 共存版用 peace 包名，与原版 com.tencent.qqmusic 不同 → 可同时安装
+            applicationId = "com.peace.nativeapp"
+            manifestPlaceholders["appLabel"] = "Peace Music 共存版"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    // MSS 人声分离模型必须未压缩打包，TFLite Interpreter 才能 openFd 直接读取
+    androidResources { noCompress += listOf("tflite") }
     kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
     packaging { resources { excludes += "/META-INF/*" } }
 }
@@ -58,6 +75,12 @@ dependencies {
     // 酷狗本机 so：MMKV 凭证 + Gson 解析
     implementation("com.tencent:mmkv-static:1.3.5")
     implementation("com.google.code.gson:gson:2.10.1")
+
+    // 人声分离实时推理（TFLite 解释器 + 硬件加速），对齐 SP Sonify v0.3.0
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    implementation("org.tensorflow:tensorflow-lite-api:2.16.1")
+    implementation("org.tensorflow:tensorflow-lite-gpu:2.16.1")
+    implementation("org.tensorflow:tensorflow-lite-gpu-api:2.16.1")
 
     // 注意：OverScroll.kt 已直接放在 app/src 源码树内，不能再依赖 :overscroll_core 模块，
     // 否则 com.cormor.overscroll.core 下的类会被打包两次导致 mergeDexRelease 重复类错误。

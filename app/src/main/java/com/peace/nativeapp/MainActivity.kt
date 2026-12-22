@@ -134,14 +134,24 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     val currentView by vm.currentView.collectAsState()
     val currentSong by vm.currentSong.collectAsState()
     val playing by vm.playerPlaying.collectAsState()
-    val playerPos by vm.playerPosition.collectAsState()
-    val playerDur by vm.playerDuration.collectAsState()
+    // 播放进度是 80ms 级高频状态：这里只保留 State 引用，不在根页面读取 value。
+    // value 的实际读取下沉到播放控件/歌词，避免每次走表都让整棵 AppRoot 参与重组。
+    val playerPosState = vm.playerPosition.collectAsState()
+    val playerDurState = vm.playerDuration.collectAsState()
     val playerQueue by vm.playerQueue.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
+    val lyricLoading by vm.lyricLoading.collectAsState()
     val qualityLevel by vm.qualityLevel.collectAsState()
     val audioBadge by vm.audioBadge.collectAsState()
     val lyricSize by vm.lyricSize.collectAsState()
-    val playProgress: Float = if (playerDur > 0) (playerPos.toFloat() / playerDur).coerceIn(0f, 1f) else 0f
+    val playProgressState = remember {
+        derivedStateOf {
+            val duration = playerDurState.value
+            if (duration > 0) {
+                (playerPosState.value.toFloat() / duration).coerceIn(0f, 1f)
+            } else 0f
+        }
+    }
     val playerVisible by vm.playerVisible.collectAsState()
     val recSections by vm.recSections.collectAsState()
     val charts by vm.charts.collectAsState()
@@ -235,6 +245,10 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     val fmSongs by vm.fmSongs.collectAsState()
     val artistPage by vm.artistPage.collectAsState()
     val albumPage by vm.albumPage.collectAsState()
+    // 页面关闭后的 150–190ms 退出动画仍使用最后一份数据，避免空状态闪变或崩溃。
+    val detailMotion = rememberLastNonNull(detail)
+    val artistMotion = rememberLastNonNull(artistPage)
+    val albumMotion = rememberLastNonNull(albumPage)
     val me by vm.me.collectAsState()
     val loggedIn by vm.loggedIn.collectAsState()
     // 酷狗每日签到完成弹窗（每日首次打开 app 签到成功后弹一次）
@@ -267,6 +281,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
         }
     }
     val libPage by vm.libPage.collectAsState()
+    val libPageMotion = rememberLastNonNull(libPage)
     val artistAvatars by vm.artistAvatars.collectAsState()
     var sortNewestFirst by remember { mutableStateOf(true) }
 
@@ -279,11 +294,17 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     var pendingNcmBind by remember { mutableStateOf<String?>(null) }
     var showAbout by remember { mutableStateOf(false) }
     var showAck by remember { mutableStateOf(false) }
+    var showLicenses by remember { mutableStateOf(false) }
+    var licenseAssetPath by remember { mutableStateOf<String?>(null) }
+    var licenseTitle by remember { mutableStateOf("") }
+    val licenseAssetMotion = rememberLastNonNull(licenseAssetPath)
     var showBackgroundGuide by remember { mutableStateOf(false) }
     var showLxManager by remember { mutableStateOf(false) }
     var showDataStorage by remember { mutableStateOf(false) }
     var showDiagLog by remember { mutableStateOf(false) }
     var showUserInterface by remember { mutableStateOf(false) }
+    var showTenBandEq by remember { mutableStateOf(false) }
+    var showAutoMix by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<com.peace.nativeapp.data.VersionInfo?>(null) }
     var updateUpToDate by remember { mutableStateOf(false) }
@@ -308,16 +329,22 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
 
     // 系统返回键：按层级返回上一级，而非直接退出
     androidx.activity.compose.BackHandler(enabled = showBackgroundGuide) { showBackgroundGuide = false }
-    androidx.activity.compose.BackHandler(enabled = showAck) { showAck = false }
-    androidx.activity.compose.BackHandler(enabled = showAbout && !showAck) { showAbout = false }
-    androidx.activity.compose.BackHandler(enabled = showSettings && !showAbout && !showAck) { showSettings = false }
+    androidx.activity.compose.BackHandler(enabled = licenseAssetPath != null) { licenseAssetPath = null }
+    androidx.activity.compose.BackHandler(enabled = showLicenses && licenseAssetPath == null) { showLicenses = false }
+    androidx.activity.compose.BackHandler(enabled = showAck && !showLicenses && licenseAssetPath == null) { showAck = false }
+    androidx.activity.compose.BackHandler(enabled = showAbout && !showAck && !showLicenses && licenseAssetPath == null) { showAbout = false }
+    androidx.activity.compose.BackHandler(enabled = showSettings && !showAbout && !showAck && !showLicenses &&
+        licenseAssetPath == null && !showLxManager && !showDataStorage && !showDiagLog &&
+        !showUserInterface && !showTenBandEq && !showAutoMix && !showAccount && !showNeteaseProfile && !showFmDetail) { showSettings = false }
+    androidx.activity.compose.BackHandler(enabled = showTenBandEq) { showTenBandEq = false }
+    androidx.activity.compose.BackHandler(enabled = showAutoMix) { showAutoMix = false }
     androidx.activity.compose.BackHandler(enabled = showLxManager) { showLxManager = false }
     androidx.activity.compose.BackHandler(enabled = showDataStorage) { showDataStorage = false }
     androidx.activity.compose.BackHandler(enabled = showDiagLog) { showDiagLog = false }
     androidx.activity.compose.BackHandler(enabled = showUserInterface) { showUserInterface = false }
     androidx.activity.compose.BackHandler(enabled = showNeteaseProfile) { showNeteaseProfile = false }
     androidx.activity.compose.BackHandler(enabled = showFmDetail) { showFmDetail = false }
-    androidx.activity.compose.BackHandler(enabled = showAccount && !showSettings && !showNeteaseProfile) { showAccount = false }
+    androidx.activity.compose.BackHandler(enabled = showAccount && !showNeteaseProfile) { showAccount = false }
     androidx.activity.compose.BackHandler(enabled = showSearchPage && !showSettings && !showAccount) { showSearchPage = false }
     androidx.activity.compose.BackHandler(enabled = showMore && !showSettings && !showAccount && !showSearchPage) { showMore = false }
     androidx.activity.compose.BackHandler(enabled = playerVisible && !showSettings && !showAccount && !showMore) {
@@ -333,7 +360,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
         vm.setView("home")
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().globalClickHaptics()) {
         Box(Modifier.fillMaxSize().layerBackdrop(backdrop).nestedScroll(bottomChromeScroll(chromeState))) {
             // 一级页与二级页同处 backdrop 采集层内，dock/mini 玻璃实时采样当前界面
             // 界面切换：柔和交叉淡化（渐变）
@@ -423,7 +450,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     onShare = { s ->
                         updateScope.launch {
                             val url = com.peace.nativeapp.data.ApiClient.shareUrl(s)
-                            val text = "正在听 ${s.name} - ${s.artistText} · PEACE MUSIC" + (if (!url.isNullOrEmpty()) "\n$url" else "")
+                            val text = "正在听 ${s.name} - ${s.artistText} · Peace Music" + (if (!url.isNullOrEmpty()) "\n$url" else "")
                             val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                                 type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text)
                             }
@@ -444,16 +471,8 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             }
             } // AnimatedContent
 
-        // 搜索二级页（全屏覆盖，对齐网页搜索页）：SP 风格柔和淡入 + 轻微缩放
-        androidx.compose.animation.AnimatedVisibility(
-            visible = showSearchPage && currentView == "search",
-            enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(220)) +
-                androidx.compose.animation.scaleIn(
-                    animationSpec = androidx.compose.animation.core.tween(260), initialScale = 0.97f),
-            exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(160)) +
-                androidx.compose.animation.scaleOut(
-                    animationSpec = androidx.compose.animation.core.tween(180), targetScale = 0.98f)
-        ) {
+        // 搜索二级页与其他二级页共用 Sonify 风格全局转场。
+        SpPageTransition(visible = showSearchPage && currentView == "search") {
             com.peace.nativeapp.ui.SearchPage(
                 currentKey = currentSong?.key ?: "",
                 onBack = { showSearchPage = false },
@@ -462,10 +481,10 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             )
         }
 
-        if (showSettings) {
+        SpPageTransition(visible = showSettings) {
             SettingsScreen(
                 onBack = { showSettings = false },
-                onAccount = { showSettings = false; showAccount = true },
+                onAccount = { showAccount = true },
                 onAbout = { showAbout = true },
                 onDebugConsole = {
                     if (com.peace.nativeapp.liquid.DebugTuning.ENABLED) {
@@ -474,7 +493,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                 },
                 onUserInterface = { showUserInterface = true },
                 onBackgroundSettings = { showBackgroundGuide = true },
-                onLxManager = { showSettings = false; showLxManager = true },
+                onLxManager = { showLxManager = true },
                 onDefaultQualityApplied = { vm.applyDefaultQualityNow() },
                 onClearCache = {
                     com.peace.nativeapp.data.LyricCache.clearAll()
@@ -487,23 +506,31 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     } catch (_: Exception) {}
                     android.widget.Toast.makeText(appCtx, "缓存已清理", android.widget.Toast.LENGTH_SHORT).show()
                 },
-                onDataStorage = { showSettings = false; showDataStorage = true },
-                onDiagLog = { showSettings = false; showDiagLog = true }
+                onDataStorage = { showDataStorage = true },
+                onDiagLog = { showDiagLog = true },
+                onTenBandEq = { showTenBandEq = true },
+                onAutoMix = { showAutoMix = true }
             )
         }
-        if (showDiagLog) {
+        SpPageTransition(visible = showTenBandEq) {
+            com.peace.nativeapp.ui.TenBandEqScreen(onBack = { showTenBandEq = false })
+        }
+        SpPageTransition(visible = showAutoMix) {
+            com.peace.nativeapp.ui.AutoMixScreen(onBack = { showAutoMix = false })
+        }
+        SpPageTransition(visible = showDiagLog) {
             com.peace.nativeapp.ui.DiagnosticLogScreen(onBack = { showDiagLog = false })
         }
-        if (showLxManager) {
+        SpPageTransition(visible = showLxManager) {
             com.peace.nativeapp.ui.LxSourceManager(onBack = { showLxManager = false })
         }
-        if (showDataStorage) {
+        SpPageTransition(visible = showDataStorage) {
             com.peace.nativeapp.ui.DataStorageScreen(onBack = { showDataStorage = false })
         }
-        if (showUserInterface) {
+        SpPageTransition(visible = showUserInterface) {
             com.peace.nativeapp.ui.UserInterfacePage(onBack = { showUserInterface = false })
         }
-        if (showAccount) {
+        SpPageTransition(visible = showAccount) {
             com.peace.nativeapp.ui.AccountPage(
                 me = me,
                 loggedIn = loggedIn,
@@ -517,7 +544,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
             )
         }
         // 私人电台二级页（SP 图三样式：大标题+随心聆听+播放/随机播放+歌曲列表）
-        if (showFmDetail) {
+        SpPageTransition(visible = showFmDetail) {
             com.peace.nativeapp.ui.PersonalFmPage(
                 initialSongs = fmSongs,
                 isKugou = com.peace.nativeapp.data.AppSettings.homePlatform == "kugou",
@@ -536,7 +563,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                 onShare = { s ->
                     updateScope.launch {
                         val url = com.peace.nativeapp.data.ApiClient.shareUrl(s)
-                        val text = "正在听 ${s.name} - ${s.artistText} · PEACE MUSIC" + (if (!url.isNullOrEmpty()) "\n$url" else "")
+                        val text = "正在听 ${s.name} - ${s.artistText} · Peace Music" + (if (!url.isNullOrEmpty()) "\n$url" else "")
                         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                             type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text)
                         }
@@ -546,7 +573,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                 currentKey = currentSong?.key ?: ""
             )
         }
-        if (showNeteaseProfile) {
+        SpPageTransition(visible = showNeteaseProfile) {
             com.peace.nativeapp.ui.NeteaseProfilePage(
                 onBack = { showNeteaseProfile = false },
                 onPlay = { s -> vm.playSong(s) },
@@ -566,14 +593,15 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
 
         // 关于 / 致谢：与账号页同层渲染（在 dock/mini 之下），dock 与迷你播放器常驻显示。
         // 三级页直接覆盖弹出：去掉 !showSettings，点关于立即显示、盖在设置页之上。
-        if (showAbout && !showAccount) {
+        SpPageTransition(visible = showAbout && !showAccount) {
             com.peace.nativeapp.ui.AboutPage(
                 onBack = { showAbout = false },
                 onAck = { showAck = true },
+                onLicenses = { showLicenses = true },
                 onReplayGuide = { showAbout = false; onReplayOnboarding() },
                 onCheckUpdate = {
                     updateScope.launch {
-                        val v = ApiClient.version()
+                        val v = ApiClient.version(com.peace.nativeapp.BuildConfig.APPLICATION_ID)
                         val localCode = try {
                             appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).longVersionCode.toInt()
                         } catch (e: Exception) { 0 }
@@ -582,17 +610,31 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     }
                 }
             )
-            if (showAck) {
+            SpPageTransition(visible = showAck) {
                 com.peace.nativeapp.ui.AckPage(onBack = { showAck = false })
+            }
+            SpPageTransition(visible = showLicenses) {
+                com.peace.nativeapp.ui.LicensePage(
+                    onBack = { showLicenses = false },
+                    onOpenLicense = { asset, title ->
+                        licenseAssetPath = asset; licenseTitle = title
+                    }
+                )
+                SpPageTransition(visible = licenseAssetPath != null) {
+                    com.peace.nativeapp.ui.LicenseTextPage(
+                        asset = licenseAssetMotion ?: licenseAssetPath.orEmpty(), title = licenseTitle,
+                        onBack = { licenseAssetPath = null }
+                    )
+                }
             }
         }
 
         // ===== 所有二级页统一渲染在 dock/mini 之下（与账号页同层）：dock 与迷你播放器常驻 =====
 
         // 艺人页 / 专辑页：不再盖在播放页之上。打开时先收起播放页，二级页在 dock 之下显示。
-        if (artistPage != null && !playerVisible) {
+        SpPageTransition(visible = artistPage != null && !playerVisible) {
             com.peace.nativeapp.ui.ArtistPage(
-                name = artistPage!!.first, songs = artistPage!!.second,
+                name = artistMotion!!.first, songs = artistMotion!!.second,
                 onBack = { vm.closeArtist() },
                 onPlay = { vm.playSong(it) },
                 onPlayAll = { list -> if (list.isNotEmpty()) vm.playListFrom(list, list.first()) },
@@ -600,44 +642,30 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                 onShare = {}
             )
         }
-        if (albumPage != null && !playerVisible) {
+        SpPageTransition(visible = albumPage != null && !playerVisible) {
             com.peace.nativeapp.ui.AlbumPage(
-                albumName = albumPage!!.first, artist = albumPage!!.second, songs = albumPage!!.third,
+                albumName = albumMotion!!.first, artist = albumMotion!!.second, songs = albumMotion!!.third,
                 onBack = { vm.closeAlbum() },
-                onPlay = { vm.playListFrom(albumPage!!.third, it) },
+                onPlay = { vm.playListFrom(albumMotion!!.third, it) },
                 onPlayAll = { list -> if (list.isNotEmpty()) vm.playListFrom(list, list.first()) },
                 onShare = {}, onDownload = {}
             )
         }
 
-        // 列表二级页：淡入 + 轻微右滑入
-        if (detail != null && !playerVisible) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = true,
-                enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(240)) +
-                    slideInHorizontally(animationSpec = androidx.compose.animation.core.tween(260)) { it / 14 },
-                exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(180)) +
-                    slideOutHorizontally(animationSpec = androidx.compose.animation.core.tween(200)) { it / 14 }
-            ) {
-                ListPageScreen(
-                    title = detail!!.first, subtitle = detail!!.second,
-                    songs = if (sortNewestFirst) detail!!.third else detail!!.third.reversed(),
-                    onBack = { vm.closeDetail() },
-                    onPlay = { vm.playListFrom(if (sortNewestFirst) detail!!.third else detail!!.third.reversed(), it) },
-                    currentKey = currentSong?.key ?: "", isPlaying = playing
-                )
-            }
+        // 列表二级页与其他页面共用同一套全局转场，返回时也保留退出动画。
+        SpPageTransition(visible = detail != null && !playerVisible) {
+            ListPageScreen(
+                title = detailMotion!!.first, subtitle = detailMotion!!.second,
+                songs = if (sortNewestFirst) detailMotion!!.third else detailMotion!!.third.reversed(),
+                onBack = { vm.closeDetail() },
+                onPlay = { vm.playListFrom(if (sortNewestFirst) detailMotion!!.third else detailMotion!!.third.reversed(), it) },
+                currentKey = currentSong?.key ?: "", isPlaying = playing
+            )
         }
 
-        // 资料库专用二级页：柔和淡入 + 轻微缩放
-        androidx.compose.animation.AnimatedVisibility(
-            visible = libPage != null && !playerVisible,
-            enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(220)) +
-                androidx.compose.animation.scaleIn(animationSpec = androidx.compose.animation.core.tween(260), initialScale = 0.97f),
-            exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(160)) +
-                androidx.compose.animation.scaleOut(animationSpec = androidx.compose.animation.core.tween(180), targetScale = 0.98f)
-        ) {
-            when (libPage) {
+        // 资料库专用二级页同样使用全局统一转场。
+        SpPageTransition(visible = libPage != null && !playerVisible) {
+            when (libPageMotion) {
                     "playlists" -> MyPlaylistsScreen(
                         playlists = playlists, onBack = { vm.closeLibPage() },
                         onOpenPlaylist = { pl -> vm.closeLibPage(); vm.openPlaylist(pl.id, pl.name, pl.platformName) },
@@ -705,6 +733,8 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                     showAccount = false
                     showAbout = false
                     showAck = false
+                    showLicenses = false
+                    licenseAssetPath = null
                     showSearchPage = false
                     showMore = false
                     showUserInterface = false
@@ -724,10 +754,11 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
                 onNext = { vm.nextSong() },
                 onPrev = { vm.prevSong() },
                 queue = playerQueue.ifEmpty { (favorites + history).distinctBy { it.key } },
-                progress = playProgress,
-                durationMs = playerDur,
+                progressState = playProgressState,
+                durationState = playerDurState,
                 onSeek = { vm.seekTo(it) },
                 lyrics = lyrics,
+                lyricLoading = lyricLoading,
                 onReorder = { from, to -> vm.moveQueueItem(from, to) },
                 qualityLevel = qualityLevel,
                 lyricSize = lyricSize,

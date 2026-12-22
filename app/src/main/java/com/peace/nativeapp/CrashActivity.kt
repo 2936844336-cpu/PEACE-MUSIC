@@ -28,7 +28,7 @@ class CrashActivity : Activity() {
             setPadding(32, 64, 32, 32)
         }
         val title = TextView(this).apply {
-            text = "PEACE MUSIC 遇到问题"
+            text = "Peace Music 遇到问题"
             textSize = 20f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER

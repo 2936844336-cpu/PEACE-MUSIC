@@ -57,7 +57,7 @@ private fun sheetSubText(): Color = if (currentIsDark.value) Color(0xFF9A9AA0) e
 
 /**
  * 账户页（对齐网页 showAccountSheet）：
- * - 未登录：PEACE MUSIC 登录/注册表单（图五/图六）
+ * - 未登录：Peace Music 登录/注册表单（图五/图六）
  * - 已登录：头像账号卡 + 音乐平台列表 + 底部居中退出登录
  */
 @Composable
@@ -165,7 +165,7 @@ fun AccountPage(
                     }
                     Spacer(Modifier.width(14.dp))
                     Column {
-                        Text(me.nickname.ifEmpty { me.username.ifEmpty { "PEACE MUSIC" } },
+                        Text(me.nickname.ifEmpty { me.username.ifEmpty { "Peace Music" } },
                             color = sheetFg(), fontSize = 18.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         Spacer(Modifier.height(4.dp))
@@ -416,7 +416,7 @@ private fun LoginRegisterForm(onSuccess: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(24.dp))
-        Text("PEACE MUSIC", color = sheetFg(), fontSize = 24.sp,
+        Text("Peace Music", color = sheetFg(), fontSize = 24.sp,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         Spacer(Modifier.height(28.dp))
         FormField("账号", username) { username = it; msg = "" }
@@ -458,7 +458,7 @@ private fun LoginRegisterForm(onSuccess: () -> Unit) {
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            if (mode == "login") "没有账号？点此注册（仅限 PEACE MUSIC 使用）" else "已有账号？点此登录",
+            if (mode == "login") "没有账号？点此注册（仅限 Peace Music 使用）" else "已有账号？点此登录",
             color = sheetSub(), fontSize = 13.sp,
             modifier = Modifier.clickable { mode = if (mode == "login") "register" else "login"; msg = "" }
         )

@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -231,13 +233,15 @@ fun HistoryPanel(
     audioBadge: String = "",
     onAddSimilar: () -> Unit = {},
     onPlaySong: (Song) -> Unit = {},
-    onMore: () -> Unit = {},
+    onMore: (androidx.compose.ui.unit.IntRect) -> Unit = {},
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
-    // 播放模式以 PlayerController 为唯一源：PC 0单曲 1列表 2随机 3无限
+    var moreAnchorBounds by remember { mutableStateOf(androidx.compose.ui.unit.IntRect.Zero) }
+    // 三个独立开关：循环(0单曲/1列表) / 随机 / 自动续播，随机与续播可共存
     val pcMode by com.peace.nativeapp.player.PlayerController.playMode.collectAsState()
-    val mode = when (pcMode) { 0 -> 2; 2 -> 0; else -> pcMode } // 映射到UI: 0随机 1列表 2单曲 3无限
-    val shuffleOn = pcMode == 2
+    val shuffleOn by com.peace.nativeapp.player.PlayerController.shuffle.collectAsState()
+    val autoOn by com.peace.nativeapp.player.PlayerController.autoContinue.collectAsState()
+    val mode = pcMode // UI: 0单曲 1列表（随机、续播另算）
     // 收藏状态：与服务器/资料库实时同步
     val favKeys by com.peace.nativeapp.data.FavBridge.keys.collectAsState()
     val isFav = favKeys.contains(song.key)
@@ -307,21 +311,34 @@ fun HistoryPanel(
                         colorFilter = ColorFilter.tint(Color.White))
                 Spacer(Modifier.width(10.dp))
                 Image(painterResource(R.drawable.ic_nowplaying_more), "更多",
-                    Modifier.size(28.dp).clickable { onMore() },
+                    Modifier.size(28.dp)
+                        .onGloballyPositioned { coordinates ->
+                            val position = coordinates.positionInWindow()
+                            moreAnchorBounds = androidx.compose.ui.unit.IntRect(
+                                position.x.toInt(), position.y.toInt(),
+                                (position.x + coordinates.size.width).toInt(),
+                                (position.y + coordinates.size.height).toInt(),
+                            )
+                        }
+                        .clickable { onMore(moreAnchorBounds) },
                     colorFilter = ColorFilter.tint(Color.White))
             }
             Spacer(Modifier.height(18.dp))
-            // 三个模式按钮：只有图标（无文字），图标放大；随机两态 / 列表循环↔单曲 / 自动推荐
+            // 三个独立模式按钮：随机 / 循环(单曲↔列表) / 自动续播；随机与续播可同时亮起
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                // 第一个固定随机图标（只有选中态变化），无两态
                 ModeButton(R.drawable.mode_shuffle, shuffleOn, Modifier.weight(1f)
-                ) { com.peace.nativeapp.player.PlayerController.setPlayMode(if (shuffleOn) 1 else 2) }
+                ) { com.peace.nativeapp.player.PlayerController.setShuffle(!shuffleOn) }
+                // 循环与随机互斥：随机开启时循环按钮熄灭；点循环则先关随机再切单曲/列表。
+                // 自动续播(∞)独立，仍可与随机共存。
                 ModeButton(
-                    if (mode == 2) R.drawable.mode_repeat_one else R.drawable.mode_repeat,
-                    mode == 1 || mode == 2, Modifier.weight(1f)
-                ) { com.peace.nativeapp.player.PlayerController.setPlayMode(if (mode == 2) 1 else 0) }
-                ModeButton(R.drawable.mode_auto, mode == 3, Modifier.weight(1f)) {
-                    com.peace.nativeapp.player.PlayerController.setPlayMode(3); onAddSimilar()
+                    if (mode == 0) R.drawable.mode_repeat_one else R.drawable.mode_repeat,
+                    !shuffleOn, Modifier.weight(1f)
+                ) {
+                    if (shuffleOn) com.peace.nativeapp.player.PlayerController.setShuffle(false)
+                    else com.peace.nativeapp.player.PlayerController.setPlayMode(if (mode == 0) 1 else 0)
+                }
+                ModeButton(R.drawable.mode_auto, autoOn, Modifier.weight(1f)) {
+                    com.peace.nativeapp.player.PlayerController.setAutoContinue(!autoOn)
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -334,11 +351,17 @@ fun HistoryPanel(
                     modifier = Modifier.clickable { showClearConfirm = true }
                         .padding(vertical = 4.dp, horizontal = 6.dp))
             }
-            Text(if (mode == 3) "正在自动播放类似音乐" else "", color = Color.White.copy(0.45f), fontSize = 12.sp)
+            Text(if (autoOn) "自动续播已开启 · 播到末尾自动补充相似歌曲" else "", color = Color.White.copy(0.45f), fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
+            // 【历史列表从当前歌排起】∞ 自动补歌会往队尾加歌、队首堆旧歌；这里只做"显示视图"
+            // 切片：从当前正在播放的歌开始显示，保证列表顶部永远与正在播放的一致（切歌对得上）。
+            // 纯 UI 处理——不改播放队列 / currentIndex / mediaId，绝不影响切歌更新与播放逻辑。
+            val startOffset = queue.indexOfFirst { it.key == song.key }.coerceAtLeast(0)
+            val displayQueue = if (startOffset > 0) queue.drop(startOffset) else queue
             // 列表
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = true)) {
-                itemsIndexed(queue) { index, s ->
+                itemsIndexed(displayQueue) { index, s ->
+                    val realIndex = startOffset + index
                     val density = androidx.compose.ui.platform.LocalDensity.current
                     val stepPx = with(density) { 62.dp.toPx() }
                     var dragAccum = remember { mutableStateOf(0f) }
@@ -362,10 +385,10 @@ fun HistoryPanel(
                                 detectVerticalDragGestures(onDragEnd = { dragAccum.value = 0f }) { _, dy ->
                                     dragAccum.value += dy
                                     if (dragAccum.value >= stepPx) {
-                                        if (index < queue.size - 1) { onReorder(index, index + 1); Haptics.tick() }
+                                        if (realIndex < queue.size - 1) { onReorder(realIndex, realIndex + 1); Haptics.tick() }
                                         dragAccum.value -= stepPx
                                     } else if (dragAccum.value <= -stepPx) {
-                                        if (index > 0) { onReorder(index, index - 1); Haptics.tick() }
+                                        if (realIndex > 0) { onReorder(realIndex, realIndex - 1); Haptics.tick() }
                                         dragAccum.value += stepPx
                                     }
                                 }

@@ -47,7 +47,7 @@ private enum class LegalDoc { AGREEMENT, DISCLAIMER, PRIVACY }
 private val ObAccent = Color(0xFFFF3B5C)
 
 /**
- * PEACE MUSIC 首次启动引导（参考 SP / Aura 的 OOBE，视觉与文案独立设计）。
+ * Peace Music 首次启动引导（参考 SP / Aura 的 OOBE，视觉与文案独立设计）。
  * 流程：欢迎 → 功能介绍（可横滑）→ 协议与声明（需勾选同意）→ 完成。
  * 全磨砂毛玻璃卡片，跟随深色主题。onFinish 后写 onboardingDone，之后不再显示。
  */
@@ -95,7 +95,7 @@ private fun ObWelcome(fg: Color, sub: Color, onNext: () -> Unit) {
         verticalArrangement = Arrangement.Center
     ) {
         Image(
-            painterResource(R.drawable.app_icon_hd), "PEACE MUSIC",
+            painterResource(R.drawable.app_icon_hd), "Peace Music",
             Modifier.size(112.dp).clip(RoundedCornerShape(26.dp))
                 .border(1.5.dp, Color.White.copy(if (currentIsDark.value) 0.25f else 0.7f), RoundedCornerShape(26.dp))
                 .graphicsLayer { shadowElevation = 20f; shape = RoundedCornerShape(26.dp); clip = true },
@@ -104,7 +104,7 @@ private fun ObWelcome(fg: Color, sub: Color, onNext: () -> Unit) {
         Spacer(Modifier.height(36.dp))
         Text("欢迎使用", color = sub, fontSize = 16.sp)
         Spacer(Modifier.height(8.dp))
-        Text("PEACE MUSIC", color = fg, fontSize = 32.sp, fontWeight = FontWeight.Bold,
+        Text("Peace Music", color = fg, fontSize = 32.sp, fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp)
         Spacer(Modifier.height(18.dp))
         Text("让音乐回到生活", color = sub, fontSize = 15.sp, textAlign = TextAlign.Center,
@@ -218,7 +218,7 @@ private fun ObAgreements(
             Text("我已阅读并同意上述条款", color = fg, fontSize = 13.sp)
         }
         Spacer(Modifier.height(24.dp))
-        ObNextButton("进入 PEACE MUSIC", onNext, enabled = agreed)
+        ObNextButton("进入 Peace Music", onNext, enabled = agreed)
     }
 }
 
@@ -272,8 +272,8 @@ private fun ObNextButton(text: String, onClick: () -> Unit, enabled: Boolean = t
 private fun LegalDocDialog(doc: LegalDoc, fg: Color, sub: Color, onDismiss: () -> Unit) {
     val (title, body) = when (doc) {
         LegalDoc.DISCLAIMER -> "免责声明" to
-            "PEACE MUSIC 免责声明\n\n" +
-            "一、服务性质\nPEACE MUSIC（以下简称“本应用”）是一款音乐信息聚合与在线播放工具，为用户提供音乐检索、歌词展示、播放控制等技术服务。本应用为开源软件，仅供个人学习、研究与技术演示使用。\n\n" +
+            "Peace Music 免责声明\n\n" +
+            "一、服务性质\nPeace Music（以下简称“本应用”）是一款音乐信息聚合与在线播放工具，为用户提供音乐检索、歌词展示、播放控制等技术服务。本应用为开源软件，仅供个人学习、研究与技术演示使用。\n\n" +
             "二、版权归属\n本应用通过公开网络接口获取音乐元数据与播放链接，本身不复制、存储、上传或分发任何音乐文件。所有音乐作品的著作权、录音制作者权及其他相关知识产权均归原权利人所有。用户应自行确认其所在地区法律对相关内容的授权要求。\n\n" +
             "三、合法使用\n用户承诺仅将本应用用于个人合法用途，不得用于任何商业性传播、公开表演、牟利或侵犯他人合法权益的活动，不得利用本应用从事违反《中华人民共和国著作权法》《网络安全法》等法律法规的行为。\n\n" +
             "四、第三方内容\n本应用展示的歌曲、封面、歌词、艺人信息等内容来自第三方平台或公开接口，其准确性、完整性、合法性由内容提供方负责。本应用不对第三方内容的真实性、可用性作任何明示或默示担保。\n\n" +
@@ -281,8 +281,8 @@ private fun LegalDocDialog(doc: LegalDoc, fg: Color, sub: Color, onDismiss: () -
             "六、服务变更\n开发者保留随时修改、暂停或终止本应用全部或部分功能的权利，无需另行通知。继续使用时请自行查阅最新条款。\n\n" +
             "七、争议解决\n本声明适用中华人民共和国法律。因本应用产生的争议，双方应友好协商；协商不成的，提交开发者所在地有管辖权的人民法院解决。"
         LegalDoc.AGREEMENT -> "用户协议" to
-            "PEACE MUSIC 用户协议\n\n" +
-            "一、协议范围\n本协议由用户与 PEACE MUSIC 开发者（以下简称“我们”）就下载、安装、注册、使用本应用所订立，具有法律约束力。下载或首次使用即视为你已阅读并接受本协议全部条款；如不同意，请停止使用。\n\n" +
+            "Peace Music 用户协议\n\n" +
+            "一、协议范围\n本协议由用户与 Peace Music 开发者（以下简称“我们”）就下载、安装、注册、使用本应用所订立，具有法律约束力。下载或首次使用即视为你已阅读并接受本协议全部条款；如不同意，请停止使用。\n\n" +
             "二、账号注册与使用\n1. 你应使用真实、合法的信息注册账号，并对账号下的一切操作负责。\n2. 账号密码属于个人敏感信息，请妥善保管；因泄露、转借他人造成的损失由你自行承担。\n3. 我们有权对违规账号采取警告、限制功能、封禁等措施。\n\n" +
             "三、用户行为规范\n你不得：(1) 逆向工程、反编译、篡改本应用或绕过授权机制；(2) 使用外挂、脚本或自动化手段干扰服务运行；(3) 上传、传播违法违规内容；(4) 冒用他人身份或侵害他人合法权益；(5) 对本应用服务器进行攻击、爬取、流量压测等破坏性操作。\n\n" +
             "四、知识产权\n本应用源代码、界面设计、图标及相关文档受著作权等法律保护。本应用为开源项目，具体使用、修改、分发须遵守其开源许可证约定。音乐及相关内容的权利归各原权利人所有。\n\n" +
@@ -291,7 +291,7 @@ private fun LegalDocDialog(doc: LegalDoc, fg: Color, sub: Color, onDismiss: () -
             "七、协议更新\n我们可能修订本协议，更新后将在应用内公示。继续使用修改后的应用即视为接受新协议；如不接受，应停止使用并注销账号。\n\n" +
             "八、法律适用与争议解决\n本协议适用中华人民共和国法律。因本协议产生的争议，先友好协商解决；协商不成的，提交我们所在地有管辖权的人民法院裁决。"
         LegalDoc.PRIVACY -> "隐私政策" to
-            "PEACE MUSIC 隐私政策\n\n" +
+            "Peace Music 隐私政策\n\n" +
             "更新日期：2026年。本政策说明我们如何收集、使用、存储和保护你的个人信息。使用本应用即表示你同意本政策。\n\n" +
             "一、我们收集的信息\n1. 账号信息：你注册时提供的用户名、昵称、头像及登录凭证（token），用于身份识别与云端同步。\n2. 使用数据：搜索关键词、播放历史、收藏与歌单、最近搜索记录，默认保存在本机；登录后会同步至服务器以提供跨设备续听。\n3. 设备与网络信息：为按网络选择音质、适配显示与排查问题，我们会在本机读取网络类型（WiFi/移动数据）、系统版本、屏幕尺寸等基础信息，此类信息通常不上传服务器。\n4. 你主动提供的信息：如你选择的下载目录、反馈内容等。\n\n" +
             "二、信息的使用目的\n仅用于：(1) 提供音乐检索、播放、歌词、同步等核心功能；(2) 记住你的偏好（音质、主题、字号、播放模式）；(3) 改进稳定性与体验。我们不投放广告，不进行商业化用户画像，不出售你的个人信息。\n\n" +
@@ -325,7 +325,7 @@ private fun LegalDocDialog(doc: LegalDoc, fg: Color, sub: Color, onDismiss: () -
     }
 }
 
-/** 引导页账号页：登录 / 注册 PEACE MUSIC 账号云同步；可跳过。 */
+/** 引导页账号页：登录 / 注册 Peace Music 账号云同步；可跳过。 */
 @Composable
 private fun ObAccount(fg: Color, sub: Color, onNext: () -> Unit) {
     var username by remember { mutableStateOf("") }
@@ -348,7 +348,7 @@ private fun ObAccount(fg: Color, sub: Color, onNext: () -> Unit) {
         Text("云同步，随时随地", color = fg, fontSize = 22.sp, fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center)
         Spacer(Modifier.height(10.dp))
-        Text("现在开始使用你的 PEACE MUSIC 账号进行云同步，体验个性化功能吧",
+        Text("现在开始使用你的 Peace Music 账号进行云同步，体验个性化功能吧",
             color = sub, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 20.sp)
         Spacer(Modifier.height(28.dp))
         androidx.compose.material3.TextField(

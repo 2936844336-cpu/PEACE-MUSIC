@@ -17,7 +17,8 @@ data class LyricData(
     val tlyric: String = "",
     val roma: String = "",                     // QQ 音译 QRC（日语罗马音/粤语拼音）
     val cover: String = "",
-    val source: String = ""
+    val source: String = "",
+    val ruby: String = ""                      // 服务端 kuromoji 词级假名注音 JSON（汉字→假名读音，罗马音终极兜底）
 )
 
 /** 一个字/音节 */
@@ -101,7 +102,7 @@ object LyricParser {
         lines.any { it.translation.isNotEmpty() || it.phonetic.isNotEmpty() }
 
     /** 解析歌词（主歌词 raw + 翻译 tlyric + 音译 roma），按时间就近挂到对应行 */
-    fun parse(raw: String, tlyric: String = "", roma: String = "", allowLocalRomaji: Boolean = true): List<LyricLine> {
+    fun parse(raw: String, tlyric: String = "", roma: String = "", allowLocalRomaji: Boolean = true, ruby: String = ""): List<LyricLine> {
         if (raw.isBlank()) return emptyList()
         var lines = if (raw.contains("[")) parseYrc(raw).ifEmpty { parseLrc(raw) } else return emptyList()
         // 翻译时间轴：[mm:ss.xx]译文
@@ -128,7 +129,7 @@ object LyricParser {
         // 音译：优先用【在线 QQ roma】（逐音节、读音标准，和倾听/插件同源）；
         // 只有在线 roma 缺失/该行没匹配上时，才用本地假名→罗马音转换兜底。
         if (lines.isNotEmpty()) {
-            // 1) 先把服务器 roma（QQ 逐音节音译）按时间挂上
+            // 1) 先把服务器 roma（QQ/酷狗逐音节音译）按时间挂上
             val hasOnlineRoma = roma.isNotBlank()
             if (hasOnlineRoma) {
                 val pl = parsePhonetic(roma)
@@ -140,6 +141,22 @@ object LyricParser {
                         if (d < bestDiff) { bestDiff = d; best = t to txt }
                     }
                     if (best != null) line.copy(phonetic = best!!.second) else line
+                }
+            }
+            // 1.5) ruby 兜底（kuromoji 汉字读音）：在线 roma 没挂上的日语行，用服务端 ruby
+            //      的假名读音转罗马音补齐——汉字全覆盖，杜绝"埋 me ki re"这种汉字未转。
+            val rubyPh = if (ruby.isNotBlank()) rubyToPhonetic(ruby) else emptyList()
+            if (rubyPh.isNotEmpty()) {
+                lines = lines.map { line ->
+                    if (line.phonetic.isBlank()) {
+                        var best: Pair<Long, String>? = null
+                        var bestDiff = 900L
+                        for ((t, txt) in rubyPh) {
+                            val d = kotlin.math.abs(t - line.startMs)
+                            if (d < bestDiff) { bestDiff = d; best = t to txt }
+                        }
+                        if (best != null) line.copy(phonetic = best!!.second) else line
+                    } else line
                 }
             }
             // 2) 本地转换只兜底：日语行若在线没挂上发音，才用本地假名→罗马音。
@@ -154,6 +171,60 @@ object LyricParser {
             }
         }
         return lines
+    }
+
+    /**
+     * 校验 roma 音译时间轴是否真能匹配主歌词（防止"纯歌名搜到同名错歌"时，
+     * 错歌的 roma 因时间轴对不上挂不到当前歌词，导致罗马音彻底消失）。
+     * 返回能匹配上的歌词行占比：>=0.3 认为音译属于同一首歌、可用。
+     */
+    fun romaMatchRatio(lyricRaw: String, roma: String): Float {
+        if (lyricRaw.isBlank() || roma.isBlank()) return 0f
+        val lines = if (lyricRaw.contains("[")) parseYrc(lyricRaw).ifEmpty { parseLrc(lyricRaw) } else return 0f
+        if (lines.isEmpty()) return 0f
+        val pl = parsePhonetic(roma)
+        if (pl.isEmpty()) return 0f
+        var matched = 0
+        for (line in lines) {
+            if (pl.any { kotlin.math.abs(it.first - line.startMs) < 900L }) matched++
+        }
+        return matched.toFloat() / lines.size.toFloat()
+    }
+
+    /**
+     * 服务端 kuromoji 词级 ruby（汉字→假名读音）→ (行起始ms, 罗马音文本) 列表。
+     * 这是罗马音的终极兜底：即使各平台 roma 缺失，ruby 的假名读音也能完整转罗马音（汉字全覆盖）。
+     * ruby 结构：[{"s":行起始ms,"e":行结束ms,"words":[{"w":"埋め","k":"うめ","cs":0,"ce":2},...]}]
+     * 每个 word 的 k 是假名读音，用 Convert.kanaToRomaji 逐音节转罗马音后按词序拼接。
+     * @return (startMs, romaText) 列表，与 parsePhonetic 输出同构。
+     */
+    fun rubyToPhonetic(rubyJson: String): List<Pair<Long, String>> {
+        if (rubyJson.isBlank()) return emptyList()
+        val out = mutableListOf<Pair<Long, String>>()
+        try {
+            val arr = org.json.JSONArray(rubyJson)
+            for (i in 0 until arr.length()) {
+                val line = arr.optJSONObject(i) ?: continue
+                val start = line.optLong("s", -1L)
+                if (start < 0) continue
+                val words = line.optJSONArray("words") ?: continue
+                val sb = StringBuilder()
+                for (j in 0 until words.length()) {
+                    val w = words.optJSONObject(j) ?: continue
+                    val kana = w.optString("k", "")
+                    if (kana.isBlank()) continue
+                    // k 是假名读音（kuromoji 已把汉字转成假名）→ 本地转换器逐音节转罗马音
+                    val roma = RomajiConverter.convert(kana)
+                    if (roma.isNotBlank()) {
+                        if (sb.isNotEmpty()) sb.append(' ')
+                        sb.append(roma)
+                    }
+                }
+                val text = sb.toString().trim()
+                if (text.isNotEmpty()) out.add(start to text)
+            }
+        } catch (e: Exception) { /* ruby 解析失败不影响主流程 */ }
+        return out
     }
 
     /** 解析音译为 (行起始ms, 发音文本) 列表。支持两种格式：

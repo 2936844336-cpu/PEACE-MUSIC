@@ -24,6 +24,9 @@ class PeaceApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // AppSettings 必须在任何入口（Service/Receiver/通知栏）读设置前就绪，
+        // 否则 SharedPreferences 为 null，自动混音等开关会永远读到默认 false。
+        com.peace.nativeapp.data.AppSettings.init(this)
         com.peace.nativeapp.data.ListenTimeTracker.init(this)
         MMKV.initialize(this)
         yos.music.player.native.KugouApiService.ensureAuthRestored()

@@ -5,14 +5,23 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,27 +38,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import kotlin.coroutines.coroutineContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
@@ -57,6 +75,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import kotlin.math.abs
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -165,10 +184,11 @@ fun PlayerChrome(
     onNext: () -> Unit,
     onPrev: () -> Unit,
     queue: List<Song> = emptyList(),
-    progress: Float = 0.02f,
-    durationMs: Long = 0L,
+    progressState: androidx.compose.runtime.State<Float>,
+    durationState: androidx.compose.runtime.State<Long>,
     onSeek: (Float) -> Unit = {},
     lyrics: List<com.peace.nativeapp.data.LyricLine> = emptyList(),
+    lyricLoading: Boolean = false,
     onReorder: (Int, Int) -> Unit = { _, _ -> },
     qualityLevel: String = "lossless",
     lyricSize: Int = 25,
@@ -206,8 +226,9 @@ fun PlayerChrome(
         if (playerP > 0.001f && song != null) {
             GrowingPlayerPanel(song, playing, playerP, miniBounds, backdrop, sheet, queue,
                 onDismiss = onClosePlayer, onTogglePlay = onTogglePlay, onNext = onNext, onPrev = onPrev,
-                onPick = { picked -> onNext() }, durationMs = durationMs, onSeek = onSeek, lyrics = lyrics,
-                onReorder = onReorder, playProgress = progress, qualityLevel = qualityLevel, lyricSize = lyricSize,
+                onPick = { picked -> onNext() }, durationState = durationState, onSeek = onSeek, lyrics = lyrics,
+                lyricLoading = lyricLoading,
+                onReorder = onReorder, playProgressState = progressState, qualityLevel = qualityLevel, lyricSize = lyricSize,
                 onQualityChange = onQualityChange, onLyricSizeChange = onLyricSizeChange,
                 onSpeedChange = onSpeedChange, onSleep = onSleep, onEqChange = onEqChange,
                 audioBadge = audioBadge)
@@ -224,7 +245,7 @@ fun PlayerChrome(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = dockBottomPadding() + lerp(0f, 4f, cp).dp)
+                    .padding(bottom = dockBottomPadding())
                     .graphicsLayer { alpha = chromeVisible }
             ) {
                 // ===== 同一个 mini 组件随 foldP 连续形变：大条缩小成胶囊、移到两按钮中间 =====
@@ -234,16 +255,16 @@ fun PlayerChrome(
                         .fillMaxWidth()
                         // 展开态 mini 与 dock 等宽（padding 0）；折叠态收窄到两圆钮中间
                         .padding(horizontal = lerp(0f, 54f, cp).dp)
-                        // 迷你播放器高度 48dp（比 dock 矮），折叠态同高 → 与 48dp 圆钮齐平
-                        .height(48.dp)
+                        // 迷你播放器：展开态 48dp，折叠态收缩到 44dp → 与两端圆钮齐平
+                        .height(lerp(48f, 44f, cp).dp)
                         .onGloballyPositioned { c ->
                             val p = c.positionInWindow()
                             miniBounds = Rect(p.x, p.y, p.x + c.size.width, p.y + c.size.height)
                         }
                 ) {
-                    GlassMiniBar(song, playing, backdrop, foldP = cp, sheet = sheet,
+                    GlassMiniBar(song, playing, backdrop, foldP = cp, sheet = sheet, queue = queue,
                         onOpen = onOpenPlayer, onTogglePlay = onTogglePlay, onNext = onNext,
-                        onEmpty = { onTab(0) })
+                        onPrev = onPrev, onEmpty = { onTab(0) })
                 }
                 Spacer(Modifier.height(lerp(5f, 0f, cp).dp))
 
@@ -284,7 +305,7 @@ fun PlayerChrome(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = dockBottomPadding() + lerp(0f, 4f, cp).dp)
+                    .padding(bottom = dockBottomPadding())
                     .graphicsLayer { alpha = chromeVisible }
             )
         }
@@ -355,7 +376,7 @@ private fun CompactMiniCapsule(
                     color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500)
                 )
-                Text(song?.artistText ?: "PEACE MUSIC", color = Color(0xFFB0B0B8), fontSize = 9.sp, maxLines = 1)
+                Text(song?.artistText ?: "Peace Music", color = Color(0xFFB0B0B8), fontSize = 9.sp, maxLines = 1)
             }
             Spacer(Modifier.width(4.dp))
             Image(painterResource(if (playing) R.drawable.ic_apple_mp_pause else R.drawable.ic_apple_mp_play),
@@ -365,17 +386,26 @@ private fun CompactMiniCapsule(
     }
 }
 
-/** 玻璃 mini 胶囊（完整态）；上滑展开播放页 */
+/**
+ * 玻璃 mini 胶囊（完整态）—— 对齐 AliveSmusic / Aura 的实现：
+ *  · 内容用普通 Row 直接显示当前歌曲（封面 / 歌名 / 歌手），始终可见；
+ *  · 单个 pointerInput + awaitTouchSlopOrCancellation 判定轴向：
+ *    横滑 = 跟手位移切歌（左滑上一首、右滑下一首），纵滑(上) = 展开播放页；
+ *    两种手势互斥、不抢事件，解决"概率不生效"。
+ *  · 切歌动画对齐 AliveSmusic：旧歌飞出 26% 条宽 → 切歌 → 从 18% 处滑入复位。
+ */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun GlassMiniBar(
     song: Song?, playing: Boolean, backdrop: Backdrop, foldP: Float = 0f,
     sheet: SheetState? = null,
-    onOpen: () -> Unit, onTogglePlay: () -> Unit, onNext: () -> Unit, onEmpty: () -> Unit
+    queue: List<Song> = emptyList(),
+    onOpen: () -> Unit, onTogglePlay: () -> Unit, onNext: () -> Unit, onPrev: () -> Unit,
+    onEmpty: () -> Unit
 ) {
     val haptic = rememberHaptic()
     val tick = rememberTick()
-    val barHeight = 48.dp
+    val barHeight = lerp(48f, 44f, foldP).dp
     val isLight = !com.peace.nativeapp.liquid.isFlamingoInDarkMode()
     val liquid = com.peace.nativeapp.theme.currentLiquidGlass.value
     val textC = if (isLight) Color(0xFF1A1A1A) else Color.White
@@ -392,36 +422,156 @@ private fun GlassMiniBar(
                 blur(4f.dp.toPx())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) lens(16f.dp.toPx(), 32f.dp.toPx())
             } else {
-                // 关闭液态玻璃 → 磨砂：仅模糊
                 blur(12f.dp.toPx())
             }
         }
     }
+
+    var shownSong by remember { mutableStateOf(song) }
+    var barWidth by remember { mutableStateOf(1f) }
+    var axis by remember { mutableStateOf(0) }           // 0 未定 / 1 横滑 / 2 上滑
+    var settling by remember { mutableStateOf(false) }   // 动画接管中，屏蔽新手势
+    var lastSwipeAt by remember { mutableStateOf(0L) }
+    val scope = rememberCoroutineScope()
+    val thresholdPx = 42.dp
+
+    // ===== AliveSmusic 迷你条切歌动画（扒 PlayerHost.kt 608-632 原版逻辑）=====
+    // 直接跟手：horizontalOffset += delta.x；松手过阈值 → 飞出26%宽 → 切歌 → 从18%滑入复位。
+    // 不过阈值 → spring 回弹。整条不动、无模糊、无 3D 翻转（那是我之前自己发挥，方向与 Alive 相反）。
+    val miniSwipe = remember { Animatable(0f) }          // 切歌动画位移(px)
+    var dragOffset by remember { mutableFloatStateOf(0f) } // 跟手位移(px)
+    val totalShift = miniSwipe.value + dragOffset
+    // Alive miniAlpha：最低 0.55，绝不到 0（不透出主页）
+    val miniAlpha = (1f - kotlin.math.abs(totalShift) / barWidth.coerceAtLeast(1f) * 0.35f).coerceIn(0.55f, 1f)
+    // 切歌幅度：原来按条宽 26%/18% 飞出≈96dp（近 3 个封面宽），观感太大。
+    // 按用户手画的竖线幅度改为固定小值（约一个封面多一点）：滑过阈值后只小幅飞出再弹回。
+    val swipeFlyPx = with(LocalDensity.current) { 52.dp.toPx() }
+    val swipeInPx = with(LocalDensity.current) { 30.dp.toPx() }
+
+    // 外部换歌（按钮/点歌）→ 直接同步显示
+    LaunchedEffect(song?.key) {
+        shownSong = song
+    }
+
+    fun commitSwipe(dir: Int) { // dir: 1 下一首(右滑) / -1 上一首(左滑)
+        lastSwipeAt = android.os.SystemClock.elapsedRealtime()
+        settling = true
+        haptic()
+        scope.launch {
+            try {
+                val off = dragOffset
+                miniSwipe.snapTo(off)
+                dragOffset = 0f
+                // 小幅飞出（固定 52dp，约一个封面宽）→ 切歌 → 从 30dp 处滑入复位。
+                // 不再用 26% 条宽（≈96dp）的大幅飞出，观感更接近用户手画的"一点点"。
+                miniSwipe.animateTo(dir.toFloat() * swipeFlyPx, tween(220, easing = FastOutSlowInEasing))
+                if (dir > 0) onNext() else onPrev()
+                miniSwipe.snapTo(dir.toFloat() * swipeInPx)
+                miniSwipe.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+            } finally {
+                dragOffset = 0f
+                miniSwipe.snapTo(0f)
+                settling = false
+                axis = 0
+            }
+        }
+    }
+
     Box(
         Modifier
             .fillMaxWidth()
             .height(barHeight)
+            .onGloballyPositioned { barWidth = it.size.width.toFloat().coerceAtLeast(1f) }
+            // 单一手势入口：touchSlop 判定轴向，横/纵互斥不抢事件（AliveSmusic 同款）
             .pointerInput(sheet, onOpen) {
-                detectVerticalDragGestures(
-                    onVerticalDrag = { _, dy -> if (dy < 0f) sheet?.dragBy(-dy / 1400f) },
-                    onDragEnd = {
-                        if (sheet != null) {
-                            val willOpen = sheet.progress > 0.18f
-                            sheet.animateTo(willOpen)
-                            if (willOpen) onOpen()
-                        } else if (song != null) onOpen()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var a = 0
+                    var initial = Offset.Zero
+                    val slop = awaitTouchSlopOrCancellation(down.id) { change, delta ->
+                        a = when {
+                            kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y) -> 1
+                            delta.y < 0f -> 2
+                            else -> 0
+                        }
+                        if (a != 0) {
+                            initial = delta
+                            change.consume()
+                        }
+                    } ?: return@awaitEachGesture
+                    if (a == 0 || settling) return@awaitEachGesture
+                    axis = a
+                    dragOffset = if (a == 1) initial.x else 0f
+                    var expansionProgress = 0f
+                    val expandRange = 700f
+                    var expandDist = -initial.y
+                    if (a == 2) {
+                        // touchSlop 已消费的初始位移，按相对增量补一次
+                        sheet?.dragBy(((-initial.y) / expandRange).coerceIn(0f, 1f))
+                        expansionProgress = (expandDist / expandRange).coerceIn(0f, 1f)
                     }
-                )
+                    var done = false
+                    try {
+                        val released = drag(down.id) { change ->
+                            if (a == 1) dragOffset = (dragOffset + change.positionChange().x)
+                                .coerceIn(-barWidth * 0.9f, barWidth * 0.9f)
+                            else if (a == 2) {
+                                val dy = change.positionChange().y
+                                expandDist = (expandDist - dy).coerceIn(0f, expandRange)
+                                expansionProgress = (expandDist / expandRange).coerceIn(0f, 1f)
+                                sheet?.dragBy(-dy / expandRange)   // 相对增量
+                            }
+                            change.consume()
+                        }
+                        done = true
+                        if (a == 1) {
+                            val off = dragOffset
+                            if (released && kotlin.math.abs(off) > thresholdPx.toPx()) {
+                                commitSwipe(if (off > 0f) 1 else -1)
+                            } else {
+                                // 未过阈值：Alive spring 回弹（跟手内容平滑弹回，不瞬跳）
+                                scope.launch {
+                                    miniSwipe.snapTo(off)
+                                    dragOffset = 0f
+                                    miniSwipe.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 300f))
+                                }
+                                axis = 0
+                            }
+                        } else {
+                            val willOpen = released && expansionProgress >= 0.22f
+                            scope.launch { sheet?.animateTo(willOpen) }
+                            if (willOpen) onOpen()
+                            axis = 0
+                        }
+                    } finally {
+                        if (!done) { dragOffset = 0f; axis = 0 }
+                    }
+                }
             }
             .drawBackdrop(backdrop = backdrop, shape = { Capsule() }, effects = effects,
                 highlight = MiniGlassNoHighlight, shadow = glassShadow, onDrawSurface = surfaceDraw)
             .then(Modifier.ios27GlassEdge(shape = { Capsule() }, drawSurfaceShading = true))
-            .clickable { tick(); if (song != null) onOpen() else onEmpty() }
+            .clickable {
+                if (android.os.SystemClock.elapsedRealtime() - lastSwipeAt < 320L) return@clickable
+                tick(); if (song != null) onOpen() else onEmpty()
+            }
     ) {
-        Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        // 内容层：整行直接跟手平移（Alive PlayerHost 原版）——手指滑多少、内容移动多少，
+        // 松手飞出/回弹；alpha 最低 0.55 不透主页。右侧按钮独立、不随内容移动。
+        Row(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = totalShift
+                    alpha = miniAlpha
+                }
+                .padding(start = 14.dp, end = 80.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val s = shownSong
             val coverS = lerp(36f, 34f, foldP).dp
-            if (song != null && song.cover.isNotEmpty()) {
-                AsyncImage(model = ApiClient.imageUrl(song.cover), contentDescription = "封面",
+            if (s != null && s.cover.isNotEmpty()) {
+                AsyncImage(model = ApiClient.imageUrl(s.cover), contentDescription = "封面",
                     modifier = Modifier.size(coverS).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop,
                     placeholder = painterResource(R.mipmap.ic_launcher), error = painterResource(R.mipmap.ic_launcher))
             } else {
@@ -433,15 +583,22 @@ private fun GlassMiniBar(
             }
             Spacer(Modifier.width(lerp(10f, 8f, foldP).dp))
             Column(Modifier.weight(1f)) {
-                Text(if (song != null && song.name.isNotEmpty()) song.name else "点击播放音乐",
+                Text(if (s != null && s.name.isNotEmpty()) s.name else "点击播放音乐",
                     color = textC, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1500))
-                Text(song?.artistText ?: "PEACE MUSIC", color = subC, fontSize = 11.sp, maxLines = 1)
+                Text(s?.artistText ?: "Peace Music", color = subC, fontSize = 11.sp, maxLines = 1)
             }
+        }
+        // 右侧固定控制：播放/暂停 + 下一首
+        Row(
+            Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Image(painterResource(if (playing) R.drawable.ic_apple_mp_pause else R.drawable.ic_apple_mp_play),
-                "播放", Modifier.size(lerp(32f, 28f, foldP).dp).clickable { haptic(); if (song != null) onTogglePlay() else onEmpty() },
-                colorFilter = ColorFilter.tint(textC))
-            // 下一首：折叠时收起（宽度+alpha 渐变到 0）
+                "播放", Modifier.size(lerp(30f, 28f, foldP).dp).clickable {
+                    haptic(); if (song != null) onTogglePlay() else onEmpty()
+                }, colorFilter = ColorFilter.tint(textC))
+            Spacer(Modifier.width(6.dp))
             Image(painterResource(R.drawable.ic_apple_mp_next), "下一首",
                 Modifier.size(22.dp).graphicsLayer {
                     alpha = 1f - foldP
@@ -450,7 +607,6 @@ private fun GlassMiniBar(
         }
     }
 }
-
 /**
  * 全屏播放页 —— Sonify 同款「抽屉式」外壳：
  * 液态玻璃面板从 mini 矩形的四边同时扩展到屏幕四边（left/right/top/bottom 共享一条 progress），
@@ -463,10 +619,11 @@ private fun GrowingPlayerPanel(
     sheet: SheetState, queue: List<Song>,
     onDismiss: () -> Unit, onTogglePlay: () -> Unit, onNext: () -> Unit, onPrev: () -> Unit,
     onPick: (Song) -> Unit,
-    durationMs: Long = 0L, onSeek: (Float) -> Unit = {},
+    durationState: androidx.compose.runtime.State<Long>, onSeek: (Float) -> Unit = {},
     lyrics: List<com.peace.nativeapp.data.LyricLine> = emptyList(),
+    lyricLoading: Boolean = false,
     onReorder: (Int, Int) -> Unit = { _, _ -> },
-    playProgress: Float = 0f,
+    playProgressState: androidx.compose.runtime.State<Float>,
     qualityLevel: String = "lossless",
     lyricSize: Int = 25,
     onQualityChange: (String) -> Unit = {},
@@ -477,6 +634,7 @@ private fun GrowingPlayerPanel(
     audioBadge: String = "",
 ) {
     val density = LocalDensity.current
+    val hapticFull = rememberHaptic()
     val coverModel = if (song.cover.isNotEmpty()) ApiClient.imageUrl(song.cover) else null
     val p = progress.coerceIn(0f, 1f)
     val (c1, c2) = rememberCoverColors(coverModel)
@@ -505,7 +663,74 @@ private fun GrowingPlayerPanel(
         }
     }
 
-    Box(Modifier.fillMaxSize().onGloballyPositioned { screen = it.size }
+    // ===== 全屏页横滑切歌（对齐 AliveSmusic 观感）=====
+    // 录屏核对：Alive 切歌时【整屏和所有控件都不动】，只有内容原地淡出→淡入，非常自然。
+    // 之前的整屏 translateX 平移 + 模糊是生硬感的根源，已废弃。
+    // 这里用跟手位移只做"轻微跟随"的淡出，松手过阈值后：内容淡出→切歌→淡入，屏幕始终不移动。
+    var dragX by remember { mutableFloatStateOf(0f) }          // 跟手位移(px)，仅用于算淡出，不做平移
+    var fullWidth by remember { mutableStateOf(1f) }           // 屏宽(px)
+    var trackAxis by remember { mutableStateOf(0) }            // 0 未定 / 1 横滑 / 2 纵滑
+    var settlingSwipe by remember { mutableStateOf(false) }    // 动画接管中，屏蔽新手势
+    val swipeScope = rememberCoroutineScope()
+    val trackThreshold = with(LocalDensity.current) { 56.dp.toPx() }  // Alive 切歌阈值 56dp
+    // 跟手阶段：内容保持不透明（绝不淡到透出主页），屏幕不平移。
+    // 用户明确"不要做透明"——Alive 全屏切歌整屏和控件都不动、也不透明穿透，
+    // 只靠封面/歌词自身过渡。这里直接用 WebPlayerContent 内部过渡，外层 alpha 恒为 1。
+    val swipeAlpha = 1f
+
+    fun commitFullSwipe(dir: Int) { // dir 1 下一首(右滑) / -1 上一首(左滑)
+        settlingSwipe = true
+        hapticFull()
+        swipeScope.launch {
+            try {
+                // 整屏不动、不透明：直接切歌，靠播放页内容自身的淡入淡出过渡（自然、不闪主页）。
+                if (dir > 0) onNext() else onPrev()
+            } finally {
+                dragX = 0f
+                settlingSwipe = false
+                trackAxis = 0
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().onGloballyPositioned { screen = it.size; fullWidth = it.size.width.toFloat().coerceAtLeast(1f) }
+        // 横滑切歌手势：touchSlop 判定轴向，横向消费并切歌；纵向不消费、放行给下方收起手势
+        .pointerInput(onNext, onPrev) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var axis = 0
+                var initX = 0f
+                val slop = awaitTouchSlopOrCancellation(down.id) { change, delta ->
+                    axis = when {
+                        kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y) && panelP > 0.9f -> 1  // 展开态才横滑切歌
+                        kotlin.math.abs(delta.y) >= kotlin.math.abs(delta.x) -> 2
+                        else -> 0
+                    }
+                    if (axis == 1) { initX = delta.x; change.consume() }
+                } ?: return@awaitEachGesture
+                if (axis != 1 || settlingSwipe) return@awaitEachGesture
+                trackAxis = 1
+                dragX = initX
+                var done = false
+                try {
+                    val released = drag(down.id) { change ->
+                        dragX = (dragX + change.positionChange().x).coerceIn(-fullWidth * 0.9f, fullWidth * 0.9f)
+                        change.consume()
+                    }
+                    done = true
+                    val off = dragX
+                    if (released && kotlin.math.abs(off) > trackThreshold) {
+                        // 与迷你条统一：右滑(off>0)下一首，左滑上一首
+                        commitFullSwipe(if (off > 0f) 1 else -1)
+                    } else {
+                        dragX = 0f
+                        trackAxis = 0
+                    }
+                } finally {
+                    if (!done) { dragX = 0f; trackAxis = 0 }
+                }
+            }
+        }
         .pointerInput(onDismiss) {
             detectVerticalDragGestures(
                 onVerticalDrag = { _, dy -> if (dy > 0) sheet.dragBy(-dy / 1400f) },
@@ -548,14 +773,17 @@ private fun GrowingPlayerPanel(
                 ))
                 .clip(RoundedCornerShape(panelRadius))
         ) {
+            // AliveSmusic 全屏切歌：整屏/控件完全不动，只有内容原地淡出→淡入（DEFAULT 动画）。
+            // 不再整屏 translateX 平移、不再模糊——那种"整屏跟着滑"正是生硬感的来源。
             Box(Modifier.fillMaxSize().graphicsLayer {
-                alpha = ((panelP - 0.15f) / 0.4f).coerceIn(0f, 1f)
+                alpha = ((panelP - 0.15f) / 0.4f).coerceIn(0f, 1f) * swipeAlpha
             }) {
                 WebPlayerContent(
                     song = song, playing = playing, c1 = c1, c2 = c2, backdrop = backdrop,
-                    progress = playProgress, durationMs = if (durationMs > 0) durationMs else song.duration,
+                    progressState = playProgressState, durationState = durationState,
                     onDismiss = onDismiss, onTogglePlay = onTogglePlay,
                     onPrev = onPrev, onNext = onNext, onSeek = onSeek, queue = queue, lyrics = lyrics,
+                    lyricLoading = lyricLoading,
                     onReorder = onReorder, qualityLevel = qualityLevel, lyricSize = lyricSize,
                     onQualityChange = onQualityChange, onLyricSizeChange = onLyricSizeChange,
                     onSpeedChange = onSpeedChange, onSleep = onSleep, onEqChange = onEqChange,
