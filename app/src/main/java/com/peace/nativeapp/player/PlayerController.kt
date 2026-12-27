@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -93,6 +94,7 @@ object PlayerController {
         _playMode.value = m
         com.peace.nativeapp.data.AppSettings.playMode = m
         controller?.repeatMode = if (m == 0) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_ALL
+        PlaybackService.requestIslandSync()
     }
 
     /** 随机开关：物理打乱/还原列表，让手动"下一首"也按乱序走 */
@@ -103,6 +105,7 @@ object PlayerController {
         com.peace.nativeapp.data.AppSettings.shuffleEnabled = on
         applyShuffle(prevShuffle, on)
         controller?.shuffleModeEnabled = false // 列表已物理打乱，原生 shuffle 恒关避免二次打乱
+        PlaybackService.requestIslandSync()
     }
 
     /**
@@ -193,6 +196,10 @@ object PlayerController {
         lyricGeneration++
         lyricIndex = _currentIndex.value
         publishLyricInfoTimeline()
+        PlaybackService.updateVivoIslandLyrics(
+            if (lyricIndex >= 0) lyricIndex.toString() else null,
+            lyrics,
+        )
     }
 
     /** 构造 lyricInfo JSON 并一次推送给 Service（带曲目身份 + generation） */
@@ -346,9 +353,11 @@ object PlayerController {
                             lastTransitionKey = songKey
                             if (smartSwitchTried.isNotEmpty()) smartSwitchTried.clear()
                             // 切歌：清掉上一首的 lyricInfo，等新歌歌词加载后再发布，避免串歌词
+                            PlaybackService.updateVivoIslandLyrics(null, null)
                             if (idx != lyricIndex && lyricIndex != -1) clearLyricInfoTimeline()
                         }
                         _currentIndex.value = idx
+                        PlaybackService.requestIslandSync()
                         // 【自动续播】开关打开时切到队尾倒数第2首就请求补相似歌曲，
                         // 放在播放器回调里最可靠（只依赖真实切歌事件）。与随机完全独立、可共存。
                         if (_autoContinue.value && songs.isNotEmpty() && idx >= songs.size - 2) {
@@ -602,7 +611,12 @@ object PlayerController {
     }
 
     private fun mediaItem(song: Song, index: Int): MediaItem {
-        val url = urlCache[song.key].orEmpty()
+        val url = urlCache[song.key].orEmpty().ifEmpty { song.localUri }
+        val loop = VivoIslandProtocol.vivoLoopMode(_playMode.value, _shuffle.value)
+        val extras = android.os.Bundle().apply {
+            putLong(VivoIslandProtocol.SUPPORT_EVENT_KEY, VivoIslandProtocol.SUPPORT_EVENT)
+            putLong(VivoIslandProtocol.LOOP_MODE_KEY, loop.toLong())
+        }
         return MediaItem.Builder()
             .setMediaId(index.toString())
             .setUri(if (url.isNotEmpty()) android.net.Uri.parse(url) else android.net.Uri.EMPTY)
@@ -611,10 +625,19 @@ object PlayerController {
                     .setTitle(song.name)
                     .setArtist(song.artistText)
                     .setArtworkUri(if (song.cover.isNotEmpty()) android.net.Uri.parse(song.cover) else null)
+                    .setOverallRating(HeartRating(VivoIslandBridge.isFavorite(song)))
+                    .setExtras(extras)
                     .build()
             )
             .build()
     }
+
+    /**
+     * 供 vivo 原子岛外部列表点播立即返回队列快照。必须与当前 songs/_queue 同步；
+     * 未解析的在线曲保留 Uri.EMPTY 占位，由 playQueue 协程解析后替换。
+     */
+    fun snapshotIslandMediaItems(): List<MediaItem> =
+        songs.mapIndexed { index, song -> mediaItem(song, index) }
 
     /**
      * 准备播放队列但暂停（用于 App 重启后恢复上次歌曲）：

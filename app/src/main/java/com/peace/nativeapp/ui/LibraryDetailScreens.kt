@@ -299,6 +299,10 @@ fun LocalMusicScreen(onBack: () -> Unit, onPlayLocal: (List<LocalTrack>, Int) ->
     var folders by remember { mutableStateOf(LocalMusicEngine.getFolders(ctx)) }
     var query by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    // vivo 原子岛本地曲库：扫描/补全后的曲目表同步给媒体库会话。
+    LaunchedEffect(tracks) {
+        com.peace.nativeapp.player.VivoIslandBridge.updateLocalTracks(tracks)
+    }
     // 按歌名/歌手/专辑模糊过滤
     val shown = remember(tracks, query) {
         val q = query.trim()

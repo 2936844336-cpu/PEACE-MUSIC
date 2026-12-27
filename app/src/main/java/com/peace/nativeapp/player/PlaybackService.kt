@@ -7,20 +7,33 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.Rating
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CommandButton
+import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaController
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,12 +58,16 @@ import kotlinx.coroutines.launch
  * （next/prev 走 PlayerController 自行解析 URL，避免 Uri.EMPTY 占位项卡死）。
  * 播放/暂停不再做 toggle 去重（play/pause 是幂等状态设置，双击不会相互抵消）。
  */
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
     /** 交给 MediaSession 的播放器：包装真实 ExoPlayer，拦截控制命令 */
-    private var player: ForwardingPlayer? = null
+    private var player: VivoIslandPlayer? = null
+    /** 当前会话使用的包装播放器（VivoIslandPlayer.state 轮询/强制快照用）。 */
+    private var islandPlayer: VivoIslandPlayer? = null
     /** 真正出声的底层播放器 */
     private var basePlayer: ExoPlayer? = null
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
+    /** Island sync runnable: coalesces metadata/favorite/loop changes on the main thread. */
+    private val islandSyncRunnable = Runnable { performIslandSync() }
     /** Service 自连接 controller（对齐 Sonify 官方做法）：保证系统通知栏/媒体面板的
      *  控制命令始终有可用 controller，即使 App UI 进程未启动、PlayerController.init 未执行。 */
     private var selfController: MediaController? = null
@@ -122,6 +139,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         PlaybackDiag.init(this)
         PlaybackDiag.log("SVC", "onCreate pid=${android.os.Process.myPid()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -228,6 +246,7 @@ class PlaybackService : MediaSessionService() {
 
         // 包装层：把系统面板/通知栏/蓝牙耳机发来的控制命令收敛到统一入口。
         player = wrapPlayer(real)
+        islandPlayer = player
 
         // 通知/锁屏/媒体面板点击 → 打开 App 并展开播放页
         val openPlayerIntent = Intent(this, com.peace.nativeapp.MainActivity::class.java).apply {
@@ -255,9 +274,7 @@ class PlaybackService : MediaSessionService() {
             PlaybackDiag.log("NOTIF", "provider install failed: ${t.message}")
         }
 
-        session = MediaSession.Builder(this, player!!)
-            .setSessionActivity(openPi)
-            .setCallback(object : MediaSession.Callback {
+        val librarySessionCallback = object : MediaLibrarySession.Callback {
                 /**
                  * 【关键】一律放行（RESULT_SUCCESS），让命令标准下发到 ForwardingPlayer。
                  * 任何非 SUCCESS 返回值都会被 MediaSessionStub 直接丢弃、绝不下发——
@@ -316,8 +333,220 @@ class PlaybackService : MediaSessionService() {
                     }
                     return if (handled) true else super.onMediaButtonEvent(session, controllerInfo, mediaButtonEvent)
                 }
-            })
+
+                // ===== vivo 原子岛媒体库协议（对齐 AliveSmusic-island-work）=====
+                override fun onGetLibraryRoot(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    params: MediaLibraryService.LibraryParams?,
+                ): ListenableFuture<LibraryResult<MediaItem>> {
+                    PlaybackDiag.log("ISLAND", "onGetLibraryRoot from=${browser.packageName} uid=${browser.uid} params=${params?.extras}")
+                    val root = MediaItem.Builder()
+                        .setMediaId(VivoIslandProtocol.ROOT_ID)
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle("PEACE Music")
+                                .setIsBrowsable(true)
+                                .setIsPlayable(false)
+                                .build()
+                        )
+                        .build()
+                    return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+                }
+
+                override fun onSubscribe(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    parentId: String,
+                    params: MediaLibraryService.LibraryParams?,
+                ): ListenableFuture<LibraryResult<Void>> {
+                    PlaybackDiag.log("ISLAND", "onSubscribe from=${browser.packageName} parentId=$parentId params=${params?.extras}")
+                    val ok = parentId == VivoIslandProtocol.CURRENT_LIST_ID ||
+                        parentId == VivoIslandProtocol.FAVORITE_LIST_ID ||
+                        parentId == VivoIslandProtocol.LOCAL_LIST_ID ||
+                        parentId == VivoIslandProtocol.ROOT_ID
+                    return if (ok) Futures.immediateFuture(LibraryResult.ofVoid(params))
+                    else Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE, params))
+                }
+
+                override fun onGetChildren(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    parentId: String,
+                    page: Int,
+                    pageSize: Int,
+                    params: MediaLibraryService.LibraryParams?,
+                ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+                    val isCurrent = parentId == VivoIslandProtocol.CURRENT_LIST_ID
+                    val externalSongs = when (parentId) {
+                        VivoIslandProtocol.FAVORITE_LIST_ID -> VivoIslandBridge.songsFor(parentId)
+                        VivoIslandProtocol.LOCAL_LIST_ID -> VivoIslandBridge.songsFor(parentId)
+                        else -> null
+                    }
+                    if (!isCurrent && externalSongs == null) {
+                        return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE, params))
+                    }
+                    val p = player
+                    val total = if (isCurrent) p?.mediaItemCount ?: 0 else externalSongs!!.size
+                    val requestedPage = (params?.extras?.getInt(VivoIslandProtocol.PAGE_KEY, page) ?: page).coerceAtLeast(0)
+                    val start = requestedPage * VivoIslandProtocol.PAGE_SIZE
+                    val end = minOf(start + VivoIslandProtocol.PAGE_SIZE, total)
+                    PlaybackDiag.log("ISLAND", "onGetChildren from=${browser.packageName} parent=$parentId page=$requestedPage size=$pageSize total=$total range=$start..$end")
+                    val items = ArrayList<MediaItem>(maxOf(0, end - start))
+                    for (index in start until end) {
+                        val title: String
+                        val artist: String
+                        if (isCurrent) {
+                            val md = p?.getMediaItemAt(index)?.mediaMetadata
+                            title = md?.title?.toString().orEmpty()
+                            artist = md?.artist?.toString().orEmpty()
+                        } else {
+                            val song = externalSongs!![index]
+                            title = song.name
+                            artist = song.artistText
+                        }
+                        val prefix = when (parentId) {
+                            VivoIslandProtocol.FAVORITE_LIST_ID -> VivoIslandProtocol.FAVORITE_ITEM_PREFIX
+                            VivoIslandProtocol.LOCAL_LIST_ID -> VivoIslandProtocol.LOCAL_ITEM_PREFIX
+                            else -> VivoIslandProtocol.CURRENT_ITEM_PREFIX
+                        }
+                        val metadata = MediaMetadata.Builder()
+                            .setTitle(title)
+                            .setArtist(artist)
+                            .setIsBrowsable(false)
+                            .setIsPlayable(true)
+                            .setExtras(Bundle().apply {
+                                if (index == end - 1) {
+                                    // vivo 通过末项的 extras 决定是否续订下一页。
+                                    putInt(VivoIslandProtocol.PAGE_KEY, requestedPage + 1)
+                                    putBoolean(VivoIslandProtocol.HAS_MORE_KEY, end < total)
+                                }
+                            })
+                            .build()
+                        items += MediaItem.Builder()
+                            .setMediaId("$prefix$index")
+                            .setMediaMetadata(metadata)
+                            .build()
+                    }
+                    return Futures.immediateFuture(LibraryResult.ofItemList(items, params))
+                }
+
+                override fun onSetMediaItems(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    mediaItems: List<MediaItem>,
+                    startIndex: Int,
+                    startPositionMs: Long,
+                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    if (mediaItems.size == 1) {
+                        val mediaId = mediaItems[0].mediaId
+                        val externalListId = when {
+                            mediaId.startsWith(VivoIslandProtocol.FAVORITE_ITEM_PREFIX) -> VivoIslandProtocol.FAVORITE_LIST_ID
+                            mediaId.startsWith(VivoIslandProtocol.LOCAL_ITEM_PREFIX) -> VivoIslandProtocol.LOCAL_LIST_ID
+                            else -> null
+                        }
+                        if (externalListId != null) {
+                            val index = mediaId.substringAfterLast(':').toIntOrNull() ?: -1
+                            PlaybackDiag.log("ISLAND", "onSetMediaItems external from=${controller.packageName} list=$externalListId index=$index id=$mediaId")
+                            VivoIslandBridge.onPlayList?.invoke(externalListId, index)
+                            val items = PlayerController.snapshotIslandMediaItems()
+                            val actualIndex = PlayerController.currentIndex.value
+                            if (items.isNotEmpty() && actualIndex in items.indices) {
+                                return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, actualIndex, 0L))
+                            }
+                            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(mediaItems, 0, startPositionMs))
+                        }
+                        if (mediaId.startsWith(VivoIslandProtocol.CURRENT_ITEM_PREFIX)) {
+                            val index = mediaId.substringAfterLast(':').toIntOrNull()
+                            val items = PlayerController.snapshotIslandMediaItems()
+                            if (index != null && index in items.indices) {
+                                return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, index, startPositionMs))
+                            }
+                        }
+                    }
+                    return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+                }
+
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): MediaSession.ConnectionResult {
+                    PlaybackDiag.log("ISLAND", "onConnect from=${controller.packageName} uid=${controller.uid} trusted=${controller.isTrusted} hints=${controller.connectionHints.keySet()}")
+                    val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                        .buildUpon()
+                        .add(SessionCommand(VivoIslandProtocol.LOOP_COMMAND_ACTION, Bundle()))
+                        .build()
+                    return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailableSessionCommands(sessionCommands)
+                        .build()
+                        .also {
+                            if (controller.packageName == "com.vivo.musicwidgetmix") {
+                                // 旧版 MediaControllerCompat 会在 onConnect 返回后才注册回调；
+                                // 进程恢复队列/歌词时先发的 extras 不会重放，延迟再推一次。
+                                handler.postDelayed({
+                                    applyVivoIslandLyrics()
+                                    scheduleIslandSync(0L)
+                                }, 800L)
+                            }
+                        }
+                }
+
+                override fun onCustomCommand(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    customCommand: SessionCommand,
+                    args: Bundle,
+                ): ListenableFuture<SessionResult> {
+                    if (customCommand.customAction == VivoIslandProtocol.LOOP_COMMAND_ACTION) {
+                        val requested = runCatching { args.getInt(VivoIslandProtocol.LOOP_MODE_KEY) }.getOrNull()
+                        PlaybackDiag.log("ISLAND", "loop command from=${controller.packageName} requested=$requested keys=${args.keySet()}")
+                        if (requested != null && requested in 1..3) {
+                            // onCustomCommand 返回后再改播放器，确保 Media3 把新的 Metadata 广播给 vivo。
+                            handler.post { applyVivoIslandLoopMode(requested) }
+                        }
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    return super.onCustomCommand(session, controller, customCommand, args)
+                }
+
+                override fun onSetRating(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    mediaId: String,
+                    rating: Rating,
+                ): ListenableFuture<SessionResult> {
+                    PlaybackDiag.log("ISLAND", "onSetRating from=${controller.packageName} mediaId=$mediaId rating=$rating")
+                    if (rating !is HeartRating) {
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                    }
+                    val currentItem = basePlayer?.currentMediaItem
+                    val index = basePlayer?.currentMediaItemIndex ?: C.INDEX_UNSET
+                    if (currentItem == null || index == C.INDEX_UNSET) {
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                    }
+                    val currentId = currentItem.mediaId
+                    val accepted = mediaId == currentId || mediaId == "${VivoIslandProtocol.CURRENT_ITEM_PREFIX}$index"
+                    if (!accepted) {
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                    }
+                    val song = PlayerController.queue.value.getOrNull(index)
+                        ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                    val wasFav = VivoIslandBridge.isFavorite(song)
+                    if (wasFav != rating.isHeart) {
+                        VivoIslandBridge.toggleFavorite(song) { ok ->
+                            PlaybackDiag.log("ISLAND", "favorite toggle ok=$ok song=${song.key}")
+                            scheduleIslandSync(if (ok) 0L else 120L)
+                        }
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+        }
+
+        session = MediaLibrarySession.Builder(this, player!!, librarySessionCallback)
+            .setSessionActivity(openPi)
             .build()
+        applyVivoIslandLyrics()
+        scheduleIslandSync(0L)
 
         // 【对齐 Sonify】Service 内部保持一个自连接 controller，确保通知栏/系统媒体面板
         // 的播放控制命令永远有 controller 接收，不依赖 App UI 进程是否已初始化 PlayerController。
@@ -660,8 +889,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** 把底层播放器包装成 ForwardingPlayer（扶正时对新主播放器复用同一套逻辑）。 */
-    private fun wrapPlayer(real: ExoPlayer): ForwardingPlayer =
-        object : ForwardingPlayer(real) {
+    private fun wrapPlayer(real: ExoPlayer): VivoIslandPlayer =
+        object : VivoIslandPlayer(real) {
             override fun getAvailableCommands(): Player.Commands =
                 super.getAvailableCommands().buildUpon()
                     .add(Player.COMMAND_PLAY_PAUSE)
@@ -859,6 +1088,7 @@ class PlaybackService : MediaSessionService() {
         primaryListener = createPrimaryListener(newPrimary).also { newPrimary.addListener(it) }
         s.setPlayer(newForwarding)
         player = newForwarding
+        islandPlayer = newForwarding
         basePlayer = newPrimary
         // ④ 人声分离处理器身份搬迁（不清引擎状态，保持正在淡入新曲的分离效果）
         try { com.peace.nativeapp.vocalsep.VocalSepManager.promoteSecondaryToPrimary() } catch (_: Throwable) {}
@@ -878,7 +1108,82 @@ class PlaybackService : MediaSessionService() {
         structNextIntroEndMs = null
         structFadeEnv = null
         android.os.Handler(android.os.Looper.getMainLooper()).post { dualPromoting = false }
+        scheduleIslandSync(80L)
         PlaybackDiag.log("DUAL", "PROMOTED newIdx=${newPrimary.currentMediaItemIndex}")
+    }
+
+    /** vivo 原子岛：合并短时间内的收藏/循环/元数据变更，统一刷新 MediaItem 后强制广播快照。 */
+    private fun scheduleIslandSync(delayMs: Long = 30L) {
+        handler.removeCallbacks(islandSyncRunnable)
+        if (delayMs <= 0L) handler.post(islandSyncRunnable) else handler.postDelayed(islandSyncRunnable, delayMs)
+    }
+
+    private fun performIslandSync() {
+        val p = player ?: return
+        val index = p.currentMediaItemIndex
+        val item = p.currentMediaItem
+        if (item == null || index == C.INDEX_UNSET || index !in 0 until p.mediaItemCount) return
+        val song = PlayerController.queue.value.getOrNull(index) ?: return
+        val loop = VivoIslandProtocol.vivoLoopMode(
+            PlayerController.playMode.value,
+            PlayerController.shuffle.value,
+        )
+        val favorite = VivoIslandBridge.isFavorite(song)
+        val metadata = item.mediaMetadata
+        val ext = Bundle(metadata.extras ?: Bundle()).apply {
+            putLong(VivoIslandProtocol.SUPPORT_EVENT_KEY, VivoIslandProtocol.SUPPORT_EVENT)
+            putLong(VivoIslandProtocol.LOOP_MODE_KEY, loop.toLong())
+        }
+        val changed = (metadata.overallRating as? HeartRating)?.isHeart != favorite ||
+            metadata.extras?.getLong(VivoIslandProtocol.SUPPORT_EVENT_KEY, -1L) != VivoIslandProtocol.SUPPORT_EVENT ||
+            metadata.extras?.getLong(VivoIslandProtocol.LOOP_MODE_KEY, -1L) != loop.toLong()
+        if (changed) {
+            val updatedMetadata = metadata.buildUpon()
+                .setOverallRating(HeartRating(favorite))
+                // MediaMetadata.equals compares extras only by nullness. Vary a field that is
+                // actually compared so a LOOP_MODE change produces a real metadata event.
+                .setWriter("aliveisland-loop:$loop")
+                .setExtras(ext)
+                .build()
+            runCatching { p.replaceMediaItem(index, item.buildUpon().setMediaMetadata(updatedMetadata).build()) }
+                .onFailure { PlaybackDiag.log("ISLAND", "metadata update failed: $it") }
+        }
+        PlaybackDiag.log("ISLAND", "sync index=$index fav=$favorite loop=$loop changed=$changed")
+        // PlayerWrapper 有时只更新 timeline 快照而不发 metadata 回调，延迟主动回放一次。
+        handler.postDelayed({ islandPlayer?.announceCurrentState() }, 100L)
+    }
+
+    private fun applyVivoIslandLoopMode(vivoMode: Int) {
+        when (vivoMode) {
+            VivoIslandProtocol.LOOP_SINGLE -> {
+                PlayerController.setShuffle(false)
+                PlayerController.setPlayMode(0)
+            }
+            VivoIslandProtocol.LOOP_RANDOM -> {
+                PlayerController.setPlayMode(1)
+                PlayerController.setShuffle(true)
+            }
+            else -> {
+                PlayerController.setShuffle(false)
+                PlayerController.setPlayMode(1)
+            }
+        }
+        scheduleIslandSync(0L)
+        PlaybackDiag.log("ISLAND", "loop applied vivo=$vivoMode pm=${PlayerController.playMode.value} shuffle=${PlayerController.shuffle.value}")
+    }
+
+    private fun applyVivoIslandLyrics() {
+        val activeSession = session ?: return
+        val trackId = VivoIslandLyrics.mediaId.orEmpty()
+        val lrc = VivoIslandLyrics.lrc
+        val extras = Bundle().apply {
+            putString("vivomusicmix.meida.extra.key.action", "vivomusicmix.extra.lrc_change")
+            putString("vivomusicmix.extra.key.meidia_id", trackId)
+            putString("vivomusicmix.extra.key.lyric", lrc)
+        }
+        runCatching { activeSession.setSessionExtras(extras) }
+            .onFailure { PlaybackDiag.log("ISLAND", "publish lyrics failed: $it") }
+        PlaybackDiag.log("ISLAND", "lyrics id=$trackId chars=${lrc.length}")
     }
 
     private fun logCmd(action: String, detail: String) {
@@ -887,7 +1192,7 @@ class PlaybackService : MediaSessionService() {
         PlaybackDiag.log("FWD", line)
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         PlaybackDiag.log("CONNECT", "onGetSession from=${controllerInfo.packageName} uid=${controllerInfo.uid} trusted=${controllerInfo.isTrusted}")
         return session
     }
@@ -1105,6 +1410,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
+        handler.removeCallbacks(islandSyncRunnable)
+        VivoIslandLyrics.update(null, null)
         releaseWakeLock()
         abandonFocusIfNeeded()
         clearLyricInfo()
@@ -1124,11 +1432,26 @@ class PlaybackService : MediaSessionService() {
         basePlayer?.release()
         session = null
         player = null
+        islandPlayer = null
         basePlayer = null
         super.onDestroy()
     }
 
     companion object {
+        @Volatile
+        private var instance: PlaybackService? = null
+
+        /** 收藏/循环/曲库变化后由任意线程调用；内部 post 到主线程合并处理。 */
+        fun requestIslandSync() {
+            instance?.scheduleIslandSync()
+        }
+
+        /** 歌词加载/切歌时由 PlayerController 调用：先更新进程内快照，再推送到 vivo 会话 extras。 */
+        fun updateVivoIslandLyrics(mediaId: String?, lines: List<com.peace.nativeapp.data.LyricLine>?) {
+            VivoIslandLyrics.update(mediaId, lines)
+            instance?.applyVivoIslandLyrics()
+        }
+
         const val ACTION_OPEN_PLAYER = "com.peace.nativeapp.OPEN_PLAYER"
         const val ACTION_PLAY = "play"
         const val ACTION_STOP = "stop"

@@ -175,6 +175,7 @@ private fun AppRoot(vm: MainViewModel = viewModel(), onReplayOnboarding: () -> U
     // 收藏桥接：把服务器收藏集合同步给播放页/歌词页/播放列表的星星，点击星星走服务器同步
     androidx.compose.runtime.LaunchedEffect(favorites) {
         com.peace.nativeapp.data.FavBridge.updateFrom(favorites)
+        com.peace.nativeapp.player.VivoIslandBridge.updateFavorites(favorites)
     }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         com.peace.nativeapp.data.FavBridge.onToggle = { song -> vm.toggleFavorite(song) }
