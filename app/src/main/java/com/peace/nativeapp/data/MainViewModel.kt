@@ -52,11 +52,14 @@ class MainViewModel : ViewModel() {
         val seq = ++lyricReqSeq
         // 切歌第一帧就清掉上一首歌词，进入加载态；杜绝"先显示旧歌词，加载完才换"的闪现
         _lyrics.value = emptyList()
+        com.peace.nativeapp.player.PlaybackService.updateVivoIslandLyrics(null, null)
         if (song.name.isBlank()) { _lyricLoading.value = false; return }
         // 本地音乐：用联网补全时缓存的歌词（LRC），不再重复请求服务器
         if (song.isLocal && song.localLyric.isNotBlank()) {
-            _lyrics.value = com.peace.nativeapp.data.LyricParser.parse(song.localLyric)
+            val parsedLocal = com.peace.nativeapp.data.LyricParser.parse(song.localLyric)
+            _lyrics.value = parsedLocal
             _lyricLoading.value = false
+            com.peace.nativeapp.player.PlayerController.setLockLyricData(parsedLocal, song)
             return
         }
         _lyricLoading.value = true
@@ -474,6 +477,22 @@ class MainViewModel : ViewModel() {
     } catch (_: Exception) { null }
 
     init {
+        // vivo 原子岛：收藏切换与媒体库列表点播回调（非挂起入口，同步建立队列后异步解析 URL）。
+        com.peace.nativeapp.player.VivoIslandBridge.onFavoriteToggle = { song, cb ->
+            toggleFavorite(song) { ok -> cb(ok) }
+        }
+        com.peace.nativeapp.player.VivoIslandBridge.onPlayList = { listId, index ->
+            val list = when (listId) {
+                com.peace.nativeapp.player.VivoIslandProtocol.FAVORITE_LIST_ID -> _favorites.value
+                com.peace.nativeapp.player.VivoIslandProtocol.LOCAL_LIST_ID ->
+                    com.peace.nativeapp.player.VivoIslandBridge.localSongs()
+                else -> emptyList()
+            }
+            if (index in list.indices) playInQueue(list, index)
+        }
+        viewModelScope.launch {
+            _favorites.collect { com.peace.nativeapp.player.VivoIslandBridge.updateFavorites(it) }
+        }
         // App 启动时按当前网络（WLAN/移动数据）应用默认音质档位（全平台通用）。
         // 之后用户手动切换的档位会保持，直到下次启动或再次修改默认音质。
         _qualityLevel.value = AppSettings.applyDefaultQualityByNetwork()
@@ -488,16 +507,17 @@ class MainViewModel : ViewModel() {
         restoreLastSong()?.let { s ->
             if (!playerAlive) {
                 _currentSong.value = s
-                // 恢复的歌曲也要立刻向服务器请求歌词，否则播放页一直"暂无歌词"
-                loadLyric(s)
-                // 恢复时也应用智能音效
-                applySmartEq(s)
                 viewModelScope.launch {
                     // 解析可播放 URL（自动降级），预置媒体项但不播放。
                     com.peace.nativeapp.player.PlayerController.prepareQueuePaused(listOf(s), 0) { song ->
                         resolvePlayable(song).first.ifEmpty { null }
                     }
+                    // 恢复的歌曲也要立刻向服务器请求歌词，否则播放页一直"暂无歌词"
+                    // 放在 prepareQueuePaused 之后，让原子岛歌词 trackId 对上预置队列索引。
+                    loadLyric(s)
                 }
+                // 恢复时也应用智能音效
+                applySmartEq(s)
             }
         }
         // 把"需要补相似歌曲"回调接上（PlayerController 侧也可主动触发，双保险）
@@ -1036,8 +1056,8 @@ class MainViewModel : ViewModel() {
         val song = list[index]
         _currentSong.value = song
         persistCurrentSong(song)
-        loadLyric(song)
         com.peace.nativeapp.player.PlayerController.playQueue(list, index) { s -> s.localUri.ifEmpty { null } }
+        loadLyric(song)
     }
 
     /** 播放单曲（以收藏+历史为队列） */
@@ -1095,8 +1115,6 @@ class MainViewModel : ViewModel() {
         val song = list[index]
         _currentSong.value = song
         persistCurrentSong(song)
-        // 每首歌初次点击播放都向服务器请求歌词（带序号防旧结果覆盖）
-        loadLyric(song)
         // 智能音效：点歌即按曲风自动匹配（collect 因 key 相同会跳过，这里必调）
         applySmartEq(song)
         com.peace.nativeapp.player.PlayerController.playQueue(list, index) { s ->
@@ -1124,6 +1142,9 @@ class MainViewModel : ViewModel() {
                 null
             }
         }
+        // 每首歌初次点击播放都向服务器请求歌词（带序号防旧结果覆盖）。
+        // 放在 playQueue 之后：_currentIndex 已同步更新，原子岛歌词的 mediaId 才能对上当前项。
+        loadLyric(song)
     }
 
     /**
