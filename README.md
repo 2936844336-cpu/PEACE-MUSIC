@@ -11,7 +11,7 @@
 
 [简体中文](README.md) · [English](README_EN.md) · [问题反馈](https://github.com/2936844336-cpu/PEACE-MUSIC/issues)
 
-**🚀 [官网](https://music.lnjzzyh.xyz/home)** · [GitHub Releases](https://github.com/2936844336-cpu/PEACE-MUSIC/releases) · [⬇️ 下载最新版本（4.0.8）](https://github.com/2936844336-cpu/PEACE-MUSIC/releases/tag/v4.0.8)
+**🚀 [官网](https://music.lnjzzyh.xyz/home)** · [GitHub Releases](https://github.com/2936844336-cpu/PEACE-MUSIC/releases) · [⬇️ 下载最新版本（4.0.9）](https://github.com/2936844336-cpu/PEACE-MUSIC/releases/tag/v4.0.9-Next)
 
 </div>
 
@@ -38,14 +38,18 @@
 - 播放内核基于 **Media3 / ExoPlayer**，支持后台播放与 MediaSession
 
 ### 包体信息
-- 体积约 **24 MB**
+- 体积约 **35 MB**
 - 需要联网使用在线曲库、歌词与封面（本地音乐扫描可离线播放）
 - 仅申请必要的存储/媒体读取权限
 
 ### 功能信息
 - 高度还原 Apple Music 风格 UI，丰富的动效交互（液态玻璃 Dock、弹簧动画、共享元素转场）
 - 多音乐平台聚合搜索与播放（网易云音乐 / QQ 音乐 / 酷狗 / 酷我 / 汽水 / 波点）
+- **PEACE 专属精调 AI 逐字引擎（Precision v1）**：官方 QRC/YRC/KRC 逐字监督 + 会员完整音频 onset 校准，中/英/日/韩四语种专属参数，3.3KB 权重内置离线生效
+- AI 逐字实时状态标记（AI 生成中 / 分词中 / AI 逐字 n/m / AI 逐字）、连续扫光不跳字、结果一次性提交不闪烁
 - 逐字歌词（YRC）渲染：扫色前沿、辉光、景深虚化、弹簧跟随
+- 模型中心按需下载多语种声学模型 / 日文词典 / 人声分离模型，支持启用与真实删除
+- 三包名发行：QQ 适配版 / 共存版 / vivo 版，可三开同装；资料库与官方「我喜欢」歌单联动
 - 歌词智能音译：**日语罗马音 / 粤语拼音 / 韩语罗马音**，支持翻译与字号实时切换
 - 支持内/外挂歌词、LRC / QRC 格式解析
 - 封面取色生成沉浸式背景渐变
@@ -82,6 +86,13 @@
 
 ---
 
+### PEACE 专属精调 AI 逐字（Precision v1）
+针对通用 MFA 对歌唱、拖音与伴奏天生误差的问题，使用各平台官方 QRC / YRC / KRC 逐字作为监督样本，并结合会员完整音频的 onset 能量做校准：
+- 中 / 英 / 日 / 韩四语种分别训练字长、行首/行尾拖音系数与系统性时移参数（如中文尾字 1.91×、英语 1.35×、韩语 1.23×、日语 1.09×）
+- 3.3KB 校准权重内置于 APK，离线生效、零联网、零额外体积
+- 均分展示行按统计先验重分配，MFA 对齐结果铺成无缝连续轴，实现与官方逐字一致的平滑扫光
+- 对齐结果按歌词内容指纹持久化缓存，切回/重播秒出；控制面板实时展示「AI 生成中 → 分词中 → AI 逐字 n/m → AI 逐字」
+
 ## 🏗️ 实现原理
 
 - **UI 层**：Jetpack Compose + Material 3，`AnimatedContent` / `SharedTransitionLayout` 实现页面与共享元素转场，`LazyColumn` 承载长列表。
@@ -103,6 +114,7 @@ PEACE MUSIC 站在以下优秀开源项目与库的肩膀上：
 | Flamingo | 仿 Apple Music 风格的安卓本地音乐播放器，参考了其歌词解析排版理念与播放界面美学 | [GitHub](https://github.com/Yos-X/FlamingoHere) |
 | kyant0 / Backdrop | 液态玻璃与背景模糊采样，毛玻璃质感与折射效果 | [GitHub](https://github.com/Kyant0/Backdrop) |
 | Aura Player | 底部 Dock 与液态玻璃设计参考 | [GitHub](https://github.com/ColdP/AuraPlayer) |
+| compose-popupbar | 播放页折叠共享封面动画内核（MIT） | [GitHub](https://github.com/fethica/compose-popupbar) |
 
 ### 开源库
 | 库 | 用途 | 链接 |
@@ -117,6 +129,8 @@ PEACE MUSIC 站在以下优秀开源项目与库的肩膀上：
 | Accompanist | Compose 扩展集合 | [GitHub](https://github.com/google/accompanist) |
 | Material Color Utilities | 动态取色与主题配色 | [GitHub](https://github.com/material-foundation/material-color-utilities) |
 | AndroidX Palette | 封面取色生成背景渐变 | [AndroidX](https://github.com/androidx/androidx) |
+| sherpa-onnx | 端侧 MFA 强制对齐引擎与 ONNX Runtime（Apache-2.0） | [GitHub](https://github.com/k2-fsa/sherpa-onnx) |
+| Sherpa FA Models / MFA Models | 多语种声学模型与词典（CC BY 4.0） | [GitHub](https://github.com/k2-fsa/sherpa-onnx) |
 
 ---
 
