@@ -34,11 +34,11 @@ jobs:
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
 
-      - name: Install Gradle 9.1
+      - name: Install Gradle 9.3
         run: |
-          wget -q https://services.gradle.org/distributions/gradle-9.1.0-bin.zip
-          unzip -q gradle-9.1.0-bin.zip
-          echo "$PWD/gradle-9.1.0/bin" >> "$GITHUB_PATH"
+          wget -q https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+          unzip -q gradle-9.3.1-bin.zip
+          echo "$PWD/gradle-9.3.1/bin" >> "$GITHUB_PATH"
 
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
