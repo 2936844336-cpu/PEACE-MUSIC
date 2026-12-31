@@ -34,11 +34,14 @@ jobs:
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
 
-      - name: Grant gradlew
-        run: chmod +x gradlew
+      - name: Install Gradle 9.1
+        run: |
+          wget -q https://services.gradle.org/distributions/gradle-9.1.0-bin.zip
+          unzip -q gradle-9.1.0-bin.zip
+          echo "$PWD/gradle-9.1.0/bin" >> "$GITHUB_PATH"
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
