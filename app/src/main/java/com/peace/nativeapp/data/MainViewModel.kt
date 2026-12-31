@@ -91,6 +91,18 @@ class MainViewModel : ViewModel() {
                 }
                 data = fetched
                 com.peace.nativeapp.data.LyricCache.save(cacheKey, data)
+                // 完整引擎兜底：服务端双源都拿不到歌词时，走 cloud-lyric-engine（QQ音乐 + LRCLIB）
+                if (fetched.yrc.isBlank() && fetched.lrc.isBlank()) {
+                    val cloud = com.peace.nativeapp.data.LyricProviderAdapter.fetchBest(song.name, song.artistText)
+                    if (cloud != null && seq == lyricReqSeq) {
+                        val lines = cloud.second
+                        if (lines.isNotEmpty()) {
+                            _lyrics.value = lines
+                            com.peace.nativeapp.player.PlayerController.setLockLyricData(lines, song)
+                            return@launch
+                        }
+                    }
+                }
             }
 
             // 【云端罗马音补取】日文主歌词缺 roma 时补一次。

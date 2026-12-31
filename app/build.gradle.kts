@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 android {
     namespace = "com.peace.nativeapp"
@@ -84,4 +85,8 @@ dependencies {
 
     // 注意：OverScroll.kt 已直接放在 app/src 源码树内，不能再依赖 :overscroll_core 模块，
     // 否则 com.cormor.overscroll.core 下的类会被打包两次导致 mergeDexRelease 重复类错误。
+    // cloud-lyric-engine 完整歌词引擎（QQ音乐 + LRCLIB 双源）
+    implementation("io.github.proify.lyricon.lyric:model:0.1.85")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+
 }
