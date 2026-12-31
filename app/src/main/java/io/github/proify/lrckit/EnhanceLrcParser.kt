@@ -62,7 +62,7 @@ object EnhanceLrcParser {
             } else {
                 val meta = META_TAG.matcher(line.trimEnd())
                 if (meta.matches()) {
-                    metadata[meta.group(1)] = meta.group(2).trim()
+                    metadata[meta.group(1).orEmpty()] = meta.group(2).orEmpty().trim()
                 }
             }
         }
@@ -207,7 +207,7 @@ object EnhanceLrcParser {
         LINE_TAG.matcher(prefix).let { matcher ->
             buildList {
                 while (matcher.find()) {
-                    add(toMs(matcher.group(1), matcher.group(2), matcher.group(3)))
+                    add(toMs(matcher.group(1).orEmpty(), matcher.group(2).orEmpty(), matcher.group(3).orEmpty()))
                 }
             }
         }
