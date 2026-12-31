@@ -11,7 +11,7 @@
 
 [简体中文](README.md) · [English](README_EN.md) · [Report an Issue](https://github.com/2936844336-cpu/PEACE-MUSIC/issues)
 
-**🚀 [Official Site](https://music.lnjzzyh.xyz/home)** · [GitHub Releases](https://github.com/2936844336-cpu/PEACE-MUSIC/releases) · [⬇️ Download Latest (4.0.8)](https://github.com/2936844336-cpu/PEACE-MUSIC/releases/tag/v4.0.8)
+**🚀 [Official Site](https://music.lnjzzyh.xyz/home)** · [GitHub Releases](https://github.com/2936844336-cpu/PEACE-MUSIC/releases) · [⬇️ Download Latest (4.0.9)](https://github.com/2936844336-cpu/PEACE-MUSIC/releases/tag/v4.0.9)
 
 </div>
 
