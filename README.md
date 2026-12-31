@@ -7,11 +7,10 @@
 [![Platform](https://img.shields.io/badge/platform-Android-blue.svg)](https://www.android.com/)
 [![Language](https://img.shields.io/badge/language-Kotlin-purple.svg)](https://kotlinlang.org/)
 [![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-green.svg)](https://developer.android.com/jetpack/compose)
+[![HyperLyric](https://img.shields.io/badge/lyric-HyperLyric-red.svg)](https://github.com/limczhh/HyperLyric)
 [![License](https://img.shields.io/badge/license-Source%20Available-orange.svg)](#许可证)
 
-[简体中文](README.md) · [English](README_EN.md) · [问题反馈](https://github.com/2936844336-cpu/PEACE-MUSIC/issues)
-
-**🚀 [官网](https://music.lnjzzyh.xyz/home)** · [GitHub Releases](https://github.com/2936844336-cpu/PEACE-MUSIC/releases) · [⬇️ 下载最新版本（4.0.8）](https://github.com/2936844336-cpu/PEACE-MUSIC/releases/tag/v4.0.8)
+**🚀 本分支：feat/cloud-lyric-engine（HyperLyric 歌词直连 + cloud 双源兜底）**
 
 </div>
 
@@ -19,9 +18,25 @@
 
 ---
 
-## 📱 界面
+## 🎙️ 本分支新增
 
-一款追求 Apple Music 质感的全平台音乐播放器，主打液态玻璃 Dock、沉浸式逐字歌词与多平台音源聚合。
+### HyperLyric 歌词直连
+默认向系统 MediaSession 发布 `lyricInfo`（`lyric` / `rawLyric` 逐字 / `translationLyric` 翻译 / `roma` 罗马音），HyperLyric（**Metadata 源**）与 ColorOS 锁屏直接读取，**开箱即用，无需任何开关**。
+
+### cloud-lyric-engine 完整歌词引擎
+内置 [tomakino/LyricProvider](https://github.com/tomakino/LyricProvider) 的 cloud-lyric-engine，服务端拿不到歌词时自动兜底：
+- **QQ 音乐源**：QRC 逐字歌词解密（DES + zlib）+ 歌词下载
+- **LRCLIB 源**：公开 API，零签名
+- 保留 **逐字 / 翻译 / 罗马音** 能力
+
+### 自动构建 + 发版
+push `v*` tag 即自动构建并发布两个 APK：
+- `app-normal-debug.apk` —— 原版（`com.tencent.qqmusic`）
+- `app-coexist-debug.apk` —— 共存版（`com.peace.nativeapp`，可与原版同装）
+
+---
+
+## 📱 界面
 
 | 首页 | 歌曲播放页 | 沉浸式歌词 |
 | :---: | :---: | :---: |
@@ -32,104 +47,62 @@
 ## 🔧 基本
 
 ### 技术信息
-- 使用 **Jetpack Compose** + **Material 3** 全声明式开发
-- 最低支持 **Android 8.0（API 26）**
-- 使用 **Kotlin** 编写，`targetSdk 35`
+- **Jetpack Compose** + **Material 3** 全声明式开发
+- 最低 **Android 8.0（API 26）**，`targetSdk 35`，`compileSdk 37`
+- **Kotlin** 编写，AGP 9.1.0 + Kotlin 2.4.21
 - 播放内核基于 **Media3 / ExoPlayer**，支持后台播放与 MediaSession
 
-### 包体信息
-- 体积约 **24 MB**
-- 需要联网使用在线曲库、歌词与封面（本地音乐扫描可离线播放）
-- 仅申请必要的存储/媒体读取权限
-
 ### 功能信息
-- 高度还原 Apple Music 风格 UI，丰富的动效交互（液态玻璃 Dock、弹簧动画、共享元素转场）
-- 多音乐平台聚合搜索与播放（网易云音乐 / QQ 音乐 / 酷狗 / 酷我 / 汽水 / 波点）
+- 高度还原 Apple Music 风格 UI，液态玻璃 Dock、弹簧动画、共享元素转场
+- 多平台聚合搜索（网易云 / QQ / 酷狗 / 酷我 / 汽水 / 波点）
 - 逐字歌词（YRC）渲染：扫色前沿、辉光、景深虚化、弹簧跟随
-- 歌词智能音译：**日语罗马音 / 粤语拼音 / 韩语罗马音**，支持翻译与字号实时切换
-- 支持内/外挂歌词、LRC / QRC 格式解析
-- 封面取色生成沉浸式背景渐变
-- 音质档位切换与自动降级（母带 / 高解析 / 无损 / 高品 / 标准）
-- 实时音频参数探测徽标（采样率 / 位深 / 格式）
-- 账号系统、歌单同步、扫码登录、评论、下载、睡眠定时、EQ 音效
-- 首次启动引导页（含用户协议、隐私政策、账号、外观设置）
-- 支持本地音乐：文件夹扫描、搜索、联网补全封面歌词、直接播放
+- 歌词智能音译：日语罗马音 / 粤语拼音 / 韩语罗马音，支持翻译与字号实时切换
+- **服务端无词时 cloud 双源兜底（QQ音乐 + LRCLIB）**
+- **HyperLyric / ColorOS 锁屏歌词直连（lyricInfo）**
+- 封面取色、音质档位降级、账号系统、歌单同步、本地音乐扫描等
 - ⚠️ 仍处于开发阶段，可能存在若干 Bug
-
----
-
-## ✨ 特色
-
-### 多歌词格式解析与显示
-支持 LRC 整行歌词与 QQ 音乐 YRC 逐字歌词，自动按时间轴对齐译文与音译。歌词可点击跳转、随播放自动滚动、沉浸模式下控件自动隐藏。
-
-### 智能音译（发音）显示
-针对外文歌曲自动展示发音辅助：
-- **日语歌** → 罗马音（Romaji）
-- **粤语歌** → 粤语拼音（Jyutping）
-- **韩语歌** → 韩语罗马音
-
-发音、翻译、歌词字号可在播放页左下角按钮弹出的二级菜单中实时开关与调整。
-
-### 液态玻璃 Dock
-基于 Backdrop 采样实现的毛玻璃底部导航栏，带水滴滑块、折射与弹簧交互，对齐主流音乐 App 的质感。
-
-### 沉浸播放体验
-封面与歌名使用共享元素转场 morph 动画；播放中封面随状态缩放；歌词页逐字点亮 + 邻行景深虚化；退出后台再回来自动重新锚定当前行。
-
-### 音质与音效
-按目标档位逐级降级解析播放地址，播放页徽标显示真实播放档位；基于曲风自动匹配 EQ 预设（智能音效）。
 
 ---
 
 ## 🏗️ 实现原理
 
-- **UI 层**：Jetpack Compose + Material 3，`AnimatedContent` / `SharedTransitionLayout` 实现页面与共享元素转场，`LazyColumn` 承载长列表。
-- **播放层**：`Media3 ExoPlayer` + `MediaSessionService` 后台播放，`PlayQueue` 管理队列、自动下一首与 URL 预解析降级。
-- **歌词层**：自研 `LyricParser` 解析 LRC / YRC / 音译 QRC，转换为歌词渲染库数据结构，由 `KaraokeLyricsView` 绘制逐字 Karaoke 效果。
-- **数据层**：`OkHttp` 请求 + `Moshi` 序列化，`SharedPreferences` 做 token / 设置 / 历史本地持久化，响应本地缓存加速秒开。
-- **取色**：`AndroidX Palette` 从封面提取主色，生成 `c1 → c2` 竖向渐变背景。
+- **UI 层**：Jetpack Compose + Material 3，`AnimatedContent` / `SharedTransitionLayout` 页面与共享元素转场。
+- **播放层**：Media3 ExoPlayer + MediaSessionService，PlayQueue 管理队列与自动下一首。
+- **歌词层**：自研 `LyricParser` 解析 LRC / YRC / QRC；`cloud-lyric-engine`（qrckit + lrckit + QQ/LRCLIB 双源）兜底；`ColorOsLyricPayload` 构造 `lyricInfo` 发布到 MediaSession。
+- **数据层**：OkHttp + Moshi，SharedPreferences 持久化，本地缓存加速秒开。
 
 ---
 
 ## 🙏 致谢
 
-PEACE MUSIC 站在以下优秀开源项目与库的肩膀上：
-
 ### 项目
 | 项目 | 说明 | 链接 |
 | :--- | :--- | :--- |
-| Sonify | 逐字歌词渲染引擎（lyrics-ui patched28），本 App 歌词核心 | [GitHub](https://github.com/XiaoZhi0729/Sonify) |
-| Flamingo | 仿 Apple Music 风格的安卓本地音乐播放器，参考了其歌词解析排版理念与播放界面美学 | [GitHub](https://github.com/Yos-X/FlamingoHere) |
-| kyant0 / Backdrop | 液态玻璃与背景模糊采样，毛玻璃质感与折射效果 | [GitHub](https://github.com/Kyant0/Backdrop) |
-| Aura Player | 底部 Dock 与液态玻璃设计参考 | [GitHub](https://github.com/ColdP/AuraPlayer) |
+| Sonify | 逐字歌词渲染引擎，本 App 歌词核心 | [GitHub](https://github.com/XiaoZhi0729/Sonify) |
+| LyricProvider | cloud-lyric-engine 歌词引擎（QQ音乐 + LRCLIB 双源） | [GitHub](https://github.com/tomakino/LyricProvider) |
+| HyperLyric | 系统级歌词显示（本 App 向其发布 lyricInfo） | [GitHub](https://github.com/limczhh/HyperLyric) |
+| Flamingo | 仿 Apple Music 播放器，歌词解析排版与界面参考 | [GitHub](https://github.com/Yos-X/FlamingoHere) |
+| Backdrop | 液态玻璃与背景模糊采样 | [GitHub](https://github.com/Kyant0/Backdrop) |
 
 ### 开源库
 | 库 | 用途 | 链接 |
 | :--- | :--- | :--- |
-| Jetpack Compose | 声明式 UI 框架 | [AndroidX](https://github.com/androidx/androidx) |
+| Jetpack Compose | 声明式 UI | [AndroidX](https://github.com/androidx/androidx) |
 | Media3 / ExoPlayer | 播放内核与 MediaSession | [AndroidX Media](https://github.com/androidx/media) |
-| Coil | 图片异步加载与缓存 | [GitHub](https://github.com/coil-kt/coil) |
-| OkHttp | 网络请求与 Range 音频头探测 | [GitHub](https://github.com/square/okhttp) |
-| Moshi | JSON 解析 | [GitHub](https://github.com/square/moshi) |
-| ZXing | 扫码登录二维码生成 | [GitHub](https://github.com/zxing/zxing) |
-| Kotlin Coroutines | 异步与并发 | [GitHub](https://github.com/Kotlin/kotlinx.coroutines) |
-| Accompanist | Compose 扩展集合 | [GitHub](https://github.com/google/accompanist) |
-| Material Color Utilities | 动态取色与主题配色 | [GitHub](https://github.com/material-foundation/material-color-utilities) |
-| AndroidX Palette | 封面取色生成背景渐变 | [AndroidX](https://github.com/androidx/androidx) |
+| lyricon | 统一歌词模型（RichLyricLine / LyricWord） | [Maven Central](https://central.sonatype.com/artifact/io.github.proify.lyricon.lyric/model) |
+| kotlinx-serialization | JSON 序列化 | [GitHub](https://github.com/Kotlin/kotlinx.serialization) |
+| Coil / OkHttp / Moshi / Palette | 图片加载 / 网络 / JSON / 取色 | 见原 README |
 
 ---
 
 ## 📄 许可证
 
-本项目源码以「Source Available」形式公开，仅供个人学习与技术研究参考。未经许可不得用于商业用途。项目中使用的第三方库各自遵循其原始许可证，详见致谢部分链接。
+本项目源码以「Source Available」形式公开，仅供个人学习与技术研究参考。未经许可不得用于商业用途。第三方库各自遵循其原始许可证。
 
 ---
 
 <div align="center">
 
 Made with ❤️ by PEACE MUSIC
-
-[简体中文](README.md) · [English](README_EN.md)
 
 </div>
