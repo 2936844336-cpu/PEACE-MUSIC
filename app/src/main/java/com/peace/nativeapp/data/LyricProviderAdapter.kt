@@ -58,7 +58,7 @@ object LyricProviderAdapter {
                 startMs = line.begin,
                 durationMs = line.duration,
                 text = line.text.orEmpty(),
-                words = line.words.map { w ->
+                words = line.words.orEmpty().map { w ->
                     LyricWord(
                         char = w.text.orEmpty(),
                         startMs = w.begin,
