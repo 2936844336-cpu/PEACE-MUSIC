@@ -48,8 +48,10 @@ object ColorOsLyricPayload {
         val lyricSb = StringBuilder()
         val rawSb = StringBuilder()
         val transSb = StringBuilder()
+        val romaSb = StringBuilder()
         var hasWordTiming = false
         var hasTranslation = false
+        var hasRoma = false
 
         for (line in valid) {
             val head = fmt(line.startMs)
@@ -82,6 +84,12 @@ object ColorOsLyricPayload {
                 transSb.append('[').append(head).append(']').append(line.translation).append('\n')
                 hasTranslation = true
             }
+
+            // 罗马音 lane（HyperLyric 读 roma 字段显示罗马音/粤拼）
+            if (line.phonetic.isNotBlank()) {
+                romaSb.append('[').append(head).append(']').append(line.phonetic).append('\n')
+                hasRoma = true
+            }
         }
 
         val root = JsonObject().apply {
@@ -93,6 +101,7 @@ object ColorOsLyricPayload {
             addProperty("lyric", lyricSb.toString())
             if (hasWordTiming) addProperty("rawLyric", rawSb.toString())
             if (hasTranslation) addProperty("translationLyric", transSb.toString())
+            if (hasRoma) addProperty("roma", romaSb.toString())
             addProperty("provider", "com.peace.nativeapp")
             addProperty("source", "peace-music-4.0.3")
             addProperty("trackKey", "$songId|$name|$artist|${lines.size}")

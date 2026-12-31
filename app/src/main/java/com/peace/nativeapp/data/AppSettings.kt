@@ -233,7 +233,7 @@ object AppSettings {
 
     // 锁屏歌词（MediaSession metadata 方案：把当前歌词行写进 title，系统锁屏/灵动岛显示）
     var lockScreenLyric: Boolean
-        get() = get("lock_screen_lyric", false)
+        get() = get("lock_screen_lyric", true)
         set(v) = put("lock_screen_lyric", v)
 
     // 桌面图标："black"=黑色 Apple Music 风格（默认），"original"=原白底黑音符
